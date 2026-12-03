@@ -1,19 +1,31 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { BoxSession, FoundBox, describeError } from '../ble/boxConnection';
-import { BoxStatus, FINAL_STATUSES, WifiNetwork, findCredentialsProblem } from '../ble/protocol';
+import {
+  BoxStatus, FINAL_STATUSES, PhonePairing, WifiNetwork, findCodeProblem, findCredentialsProblem,
+} from '../ble/protocol';
 import { getPhoneWifiName } from '../phone/currentWifi';
+import { forgetRememberedBox, getPhoneId, loadRememberedBox, rememberBox } from '../phone/pairingMemory';
 import { forgetPassword, loadPassword, savePassword } from '../phone/savedPasswords';
+import { colors, space, type } from '../theme/tokens';
+import { Button, TextLink } from '../ui/Button';
+import { Field } from '../ui/Field';
+import { GlyphStrip } from '../ui/GlyphStrip';
+import { Panel } from '../ui/Panel';
+import { Screen } from '../ui/Screen';
+import { Body, DotTitle, MonoLabel, Problem } from '../ui/typography';
 import { NetworkList } from './NetworkList';
 
 // What the box is doing, in words. Final results are shown by ResultScreen instead.
 const STATUS_TEXT: Partial<Record<BoxStatus, string>> = {
-  waiting: 'Connected to the box.',
-  paired: 'Paired with the box.',
-  connecting: 'The box is joining the network…',
-  rejected: 'The box refused: this phone is not paired. Go back and tap the box again.',
-  bad_request: 'The box refused these details. Check the name and password.',
+  waiting: 'Connecté à la boîte.',
+  paired: 'Appairé avec la boîte.',
+  connecting: 'La boîte rejoint le réseau…',
+  rejected: 'La boîte ne reconnaît plus ce téléphone. Saisissez le code affiché sur la boîte et renvoyez.',
+  wrong_code: 'Code incorrect. Vérifiez les 6 chiffres sur la boîte et renvoyez.',
+  too_many_tries: 'Trop de codes incorrects. Fermez PAIRING sur la boîte, rouvrez-le pour un nouveau code, puis revenez ici.',
+  bad_request: 'La boîte a refusé ces informations. Vérifiez le nom et le mot de passe.',
 };
 
 interface Props {
@@ -23,27 +35,31 @@ interface Props {
 }
 
 export function WifiScreen({ box, onResult, onBack }: Props) {
-  const { session, status, problem, setProblem } = useBoxSession(box);
+  const { session, status, problem, setProblem, isDisconnected, reconnect } = useBoxSession(box);
   const choice = useNetworkChoice(session, setProblem);
+  const pairing = useBoxPairing(box, status);
   const [isSending, setIsSending] = useState(false);
 
-  // Only a new status from the box finishes the screen, not typing in the fields.
-  useEffect(() => {
-    if (!status || !FINAL_STATUSES.includes(status)) {
-      return;
-    }
-    const finish = () => onResult(status, choice.ssid);
-    if (status === 'connected' && choice.password) {
+  function finishWith(result: BoxStatus) {
+    const finish = () => onResult(result, choice.ssid);
+    if (result === 'connected' && choice.password) {
       // The result of the save is ignored on purpose: see savePassword() (fails open).
       void savePassword(choice.ssid, choice.password).then(finish);
     } else {
       finish();
     }
+  }
+
+  // Only a new status from the box finishes the screen, not typing in the fields.
+  useEffect(() => {
+    if (status && FINAL_STATUSES.includes(status)) {
+      finishWith(status);
+    }
   }, [status]);
 
   async function send() {
     const credentials = { ssid: choice.ssid, password: choice.isOpenNetwork ? '' : choice.password };
-    const issue = findCredentialsProblem(credentials);
+    const issue = findCredentialsProblem(credentials) ?? (pairing.needsCode ? findCodeProblem(pairing.code) : null);
     if (issue || !session) {
       setProblem(issue);
       return;
@@ -51,7 +67,7 @@ export function WifiScreen({ box, onResult, onBack }: Props) {
     setProblem(null);
     setIsSending(true);
     try {
-      await session.sendWifi(credentials);
+      await session.sendWifi(credentials, await pairing.makePairing());
     } catch (error: unknown) {
       setProblem(describeError(error));
     } finally {
@@ -61,70 +77,105 @@ export function WifiScreen({ box, onResult, onBack }: Props) {
 
   async function forgetSaved() {
     if (!(await choice.forgetSavedPassword())) {
-      setProblem('Could not delete the saved password.');
+      setProblem('Impossible de supprimer le mot de passe enregistré.');
     }
   }
 
-  const isPaired = choice.networks !== null;
+  const isReady = choice.networks !== null && !isDisconnected;
+  // The box turns Bluetooth off while it joins (it can't run both radios at once), so a disconnect
+  // right after "connecting" is expected: only the box's screen shows the result.
+  const isJoining = isDisconnected && status === 'connecting';
   const isBusy = isSending || status === 'connecting';
   const isPhoneNetworkMissing = choice.phoneSsid !== null && choice.networks !== null
     && !choice.networks.some((network) => network.ssid === choice.phoneSsid);
 
+  const showsIdleStatus = !isJoining && status !== null && STATUS_TEXT[status] !== undefined;
+
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-      <Pressable onPress={onBack}>
-        <Text style={styles.link}>‹ Back</Text>
-      </Pressable>
-      <Text style={styles.title}>{box.name}</Text>
-      <Text style={styles.body}>Your phone will ask for a pairing code: type the 6-digit code shown on the box.</Text>
-
-      <Text style={styles.label}>Wi-Fi networks the box can see</Text>
-      {choice.networks === null ? (
-        !problem && <Text style={styles.hint}>{session ? 'Pairing… type the code from the box in the popup.' : 'Connecting to the box…'}</Text>
-      ) : (
-        <NetworkList
-          networks={choice.networks}
-          selectedSsid={choice.isOther ? null : choice.ssid}
-          isOtherSelected={choice.isOther}
-          onSelect={choice.chooseNetwork}
-          onSelectOther={choice.chooseOther}
-        />
-      )}
-      {isPhoneNetworkMissing && (
-        <Text style={styles.hint}>
-          Your phone's network "{choice.phoneSsid}" isn't in the list. It may be 5 GHz, which the box can't use.
-        </Text>
-      )}
-
-      {choice.isOther && (
-        <TextInput
-          style={styles.input} value={choice.ssid} onChangeText={choice.setSsid}
-          autoCapitalize="none" autoCorrect={false} placeholder="Network name" placeholderTextColor="#55626d"
-        />
-      )}
-      {!choice.isOpenNetwork && (choice.isOther || choice.ssid !== '') && (
-        <>
-          <TextInput
-            style={styles.input} value={choice.password} onChangeText={choice.setPassword} secureTextEntry
-            autoCapitalize="none" autoCorrect={false} placeholder="Password" placeholderTextColor="#55626d"
+    <Screen>
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        <TextLink onPress={onBack}>‹ Retour</TextLink>
+        <MonoLabel style={styles.kicker}>Horizon Connect · étape 2 / 3</MonoLabel>
+        <DotTitle style={styles.title}>{box.name}</DotTitle>
+        <Body style={styles.lede}>
+          {pairing.needsCode
+            ? 'Première fois avec cette boîte : saisissez le code à 6 chiffres affiché sur son écran.'
+            : 'Cette boîte connaît votre téléphone : pas besoin de code.'}
+        </Body>
+        {isReady && pairing.needsCode && (
+          <Field
+            label="Code de la boîte" value={pairing.code} onChangeText={pairing.setCode} keyboardType="number-pad"
+            maxLength={6} placeholder="000000"
           />
-          {choice.hasSavedPassword && (
-            <Pressable onPress={forgetSaved}>
-              <Text style={styles.link}>Saved password filled in · Forget it</Text>
-            </Pressable>
-          )}
-        </>
-      )}
+        )}
 
-      {isPaired && (
-        <Pressable style={[styles.button, isBusy && styles.buttonBusy]} onPress={send} disabled={isBusy}>
-          {isBusy ? <ActivityIndicator color="#0b0f14" /> : <Text style={styles.buttonText}>Send to box</Text>}
-        </Pressable>
-      )}
+        <MonoLabel style={styles.sectionLabel}>Réseaux Wi-Fi vus par la boîte</MonoLabel>
+        {choice.networks === null ? (
+          !problem && (
+            <View style={styles.loading}>
+              <GlyphStrip dots={12} isRunning accessibilityLabel="Lecture des réseaux en cours" />
+              <MonoLabel style={styles.loadingLabel}>{session ? 'Lecture des réseaux…' : 'Connexion à la boîte…'}</MonoLabel>
+            </View>
+          )
+        ) : (
+          <NetworkList
+            networks={choice.networks}
+            selectedSsid={choice.isOther ? null : choice.ssid}
+            isOtherSelected={choice.isOther}
+            onSelect={choice.chooseNetwork}
+            onSelectOther={choice.chooseOther}
+          />
+        )}
+        {isPhoneNetworkMissing && (
+          <Body style={styles.hint}>
+            Le réseau de votre téléphone « {choice.phoneSsid} » n’est pas dans la liste. C’est peut-être du 5 GHz,
+            que la boîte ne peut pas utiliser.
+          </Body>
+        )}
 
-      {status && STATUS_TEXT[status] && <Text style={styles.hint}>{STATUS_TEXT[status]}</Text>}
-      {problem && <Text style={styles.problem}>{problem}</Text>}
-    </ScrollView>
+        {choice.isOther && (
+          <Field
+            label="Nom du réseau" value={choice.ssid} onChangeText={choice.setSsid}
+            autoCapitalize="none" autoCorrect={false} placeholder="Nom exact du Wi-Fi"
+          />
+        )}
+        {!choice.isOpenNetwork && (choice.isOther || choice.ssid !== '') && (
+          <>
+            <Field
+              label="Mot de passe" value={choice.password} onChangeText={choice.setPassword} secureTextEntry
+              autoCapitalize="none" autoCorrect={false} placeholder="Mot de passe du Wi-Fi"
+            />
+            {choice.hasSavedPassword && (
+              <TextLink onPress={forgetSaved}>Mot de passe enregistré rempli · L’oublier</TextLink>
+            )}
+          </>
+        )}
+
+        {isReady && (
+          <View style={styles.send}>
+            <Button variant="action" label="Envoyer à la boîte" onPress={send} isBusy={isBusy} />
+            {isBusy && <GlyphStrip dots={18} isRunning accessibilityLabel="Envoi en cours" />}
+          </View>
+        )}
+
+        {isJoining && (
+          <Panel isLive>
+            <MonoLabel style={styles.liveLabel}>Envoyé</MonoLabel>
+            <Body style={styles.joiningBody}>
+              La boîte a coupé son Bluetooth pour rejoindre « {choice.ssid} ». Regardez son écran.
+            </Body>
+            <Button variant="action" label="Elle affiche WIFI OK" onPress={() => finishWith('connected')} />
+            <TextLink onPress={reconnect}>Elle affiche une erreur : se reconnecter pour voir pourquoi</TextLink>
+            <MonoLabel style={styles.joiningHint}>Attendez le résultat sur la boîte avant de vous reconnecter.</MonoLabel>
+          </Panel>
+        )}
+        {showsIdleStatus && status && <MonoLabel style={styles.status}>{STATUS_TEXT[status]}</MonoLabel>}
+        {isDisconnected && !isJoining && (
+          <TextLink onPress={reconnect}>La boîte s’est déconnectée. Son écran PAIRING est-il ouvert ? Toucher pour se reconnecter</TextLink>
+        )}
+        {problem && <Problem>{problem}</Problem>}
+      </ScrollView>
+    </Screen>
   );
 }
 
@@ -133,6 +184,8 @@ function useBoxSession(box: FoundBox) {
   const [session, setSession] = useState<BoxSession | null>(null);
   const [status, setStatus] = useState<BoxStatus | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  const [isDisconnected, setIsDisconnected] = useState(false);
+  const [attempt, setAttempt] = useState(0); // bumped by reconnect() to open a new connection
 
   useEffect(() => {
     let isMounted = true;
@@ -140,7 +193,7 @@ function useBoxSession(box: FoundBox) {
     BoxSession.open(
       box,
       (next) => isMounted && setStatus(next),
-      () => isMounted && setProblem('The box disconnected. Is its PAIRING screen still open?'),
+      () => isMounted && setIsDisconnected(true),
     )
       .then((newSession) => {
         if (!isMounted) {
@@ -150,19 +203,31 @@ function useBoxSession(box: FoundBox) {
         opened = newSession;
         setSession(newSession);
       })
-      .catch((error: unknown) => isMounted && setProblem(describeError(error)));
+      .catch((error: unknown) => {
+        if (isMounted) {
+          setProblem(describeError(error));
+          setIsDisconnected(true);
+        }
+      });
     return () => {
       isMounted = false;
       void opened?.close();
     };
-  }, [box]);
+  }, [box, attempt]);
 
-  return { session, status, problem, setProblem };
+  function reconnect() {
+    setProblem(null);
+    setIsDisconnected(false);
+    setSession(null);
+    setAttempt((count) => count + 1);
+  }
+
+  return { session, status, problem, setProblem, isDisconnected, reconnect };
 }
 
 /**
- * Pairs with the box, then holds its network list, which network is chosen, and its (saved) password.
- * networks stays null until pairing succeeds, and the screen shows nothing to send until then.
+ * The box's network list, which network is chosen, and its (saved) password.
+ * networks stays null until the list is read, and the screen shows nothing to send until then.
  */
 function useNetworkChoice(session: BoxSession | null, onFailure: (message: string) => void) {
   const [networks, setNetworks] = useState<WifiNetwork[] | null>(null);
@@ -197,15 +262,16 @@ function useNetworkChoice(session: BoxSession | null, onFailure: (message: strin
   }
 
   useEffect(() => {
-    if (!session) {
+    // After a reconnect the list is kept, so the chosen network and typed password stay.
+    if (!session || networks !== null) {
       return;
     }
     let isMounted = true;
     void (async () => {
       let list: WifiNetwork[];
-      // Fails closed: if pairing fails, nothing can be sent; the user goes back and taps the box again.
+      // Fails closed: if the list can't be read the connection is broken; the user goes back and taps the box again.
       try {
-        list = await session.pairAndReadNetworks();
+        list = await session.readNetworks();
       } catch (error: unknown) {
         if (isMounted) {
           onFailure(describeError(error));
@@ -236,23 +302,51 @@ function useNetworkChoice(session: BoxSession | null, onFailure: (message: strin
   };
 }
 
+/** In-app pairing: the code is needed until the box remembers this phone. */
+function useBoxPairing(box: FoundBox, status: BoxStatus | null) {
+  const [isRemembered, setIsRemembered] = useState<boolean | null>(null); // null while loading
+  const [code, setCode] = useState('');
+
+  useEffect(() => {
+    let isMounted = true;
+    void loadRememberedBox().then((remembered) => isMounted && setIsRemembered(remembered?.id === box.id));
+    return () => {
+      isMounted = false;
+    };
+  }, [box]);
+
+  useEffect(() => {
+    if (status === 'paired') {
+      void rememberBox(box); // fails open, see rememberBox()
+      setIsRemembered(true);
+    } else if (status === 'rejected') {
+      // The box forgot this phone (FORGET WIFI on the box): ask for the code again. The result of
+      // forgetting is ignored: at worst the next send without a code is rejected once more.
+      void forgetRememberedBox();
+      setIsRemembered(false);
+    }
+  }, [status]);
+
+  async function makePairing(): Promise<PhonePairing> {
+    return { phoneId: await getPhoneId(), code: isRemembered === true ? null : code };
+  }
+
+  return { needsCode: isRemembered !== true, code, setCode, makePairing };
+}
+
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#0b0f14' },
-  content: { padding: 24, paddingTop: 64, paddingBottom: 48 },
-  link: { color: '#3d8bff', fontSize: 15, marginBottom: 16 },
-  title: { color: '#e6f6ff', fontSize: 28, fontWeight: '700', marginBottom: 8 },
-  body: { color: '#b8c7d4', fontSize: 16, lineHeight: 22, marginBottom: 24 },
-  label: { color: '#b8c7d4', fontSize: 14, marginBottom: 8 },
-  input: {
-    borderWidth: 1, borderColor: '#24303b', borderRadius: 12, color: '#e6f6ff',
-    fontSize: 16, paddingHorizontal: 14, paddingVertical: 12, marginBottom: 12,
-  },
-  hint: { color: '#7d8b97', fontSize: 14, marginBottom: 12 },
-  problem: { color: '#ff8a7a', fontSize: 15, marginTop: 8 },
-  button: {
-    backgroundColor: '#3d8bff', borderRadius: 12, paddingVertical: 14, alignItems: 'center',
-    marginTop: 8, marginBottom: 16,
-  },
-  buttonBusy: { opacity: 0.6 },
-  buttonText: { color: '#0b0f14', fontSize: 17, fontWeight: '700' },
+  scroll: { flex: 1 },
+  content: { padding: space.gutter, paddingTop: space.top, paddingBottom: 48 },
+  kicker: { marginTop: 12, marginBottom: 14 },
+  title: { marginBottom: 12 },
+  lede: { fontSize: type.lede.fontSize, lineHeight: type.lede.lineHeight, marginBottom: 24 },
+  sectionLabel: { marginTop: 8, marginBottom: 10 },
+  loading: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
+  loadingLabel: { marginLeft: 12 },
+  hint: { marginBottom: 14 },
+  send: { marginTop: 8, marginBottom: 16 },
+  liveLabel: { color: colors.oled, marginBottom: 6 },
+  joiningBody: { marginBottom: 14 },
+  joiningHint: { marginTop: 8 },
+  status: { marginTop: 4, marginBottom: 12, textTransform: 'none', letterSpacing: 0.4, fontSize: 12 },
 });

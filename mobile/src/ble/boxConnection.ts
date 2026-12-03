@@ -2,11 +2,11 @@
 // Screens call these functions and never use react-native-ble-plx directly.
 
 import { PermissionsAndroid, Platform } from 'react-native';
-import { BleATTErrorCode, BleError, BleManager, Device, State, Subscription } from 'react-native-ble-plx';
+import { BleError, BleManager, Device, State, Subscription } from 'react-native-ble-plx';
 
 import {
   BOX_NAME_PREFIX, BoxStatus, CREDENTIALS_UUID, MTU, NETWORKS_UUID, SERVICE_UUID, STATUS_UUID,
-  WifiCredentials, WifiNetwork, decodeNetworks, decodeStatus, encodeCredentials,
+  PhonePairing, WifiCredentials, WifiNetwork, decodeNetworks, decodeStatus, encodeCredentials,
 } from './protocol';
 
 export interface FoundBox {
@@ -84,37 +84,26 @@ export class BoxSession {
       }
     });
     const disconnectSubscription = device.onDisconnected(() => onDisconnect());
+    // The box may already have news, e.g. a failed join reported when it turned Bluetooth back on.
+    // Fails open: if this read fails, the next status still arrives through the monitor.
+    const current = await device.readCharacteristicForService(SERVICE_UUID, STATUS_UUID).catch(() => null);
+    const currentStatus = current?.value ? decodeStatus(current.value) : null;
+    if (currentStatus) {
+      onStatus(currentStatus);
+    }
     return new BoxSession(device, [statusSubscription, disconnectSubscription]);
   }
 
-  /**
-   * Pairs with the box, then returns the Wi-Fi networks it saw (strongest first).
-   * The list can only be read over a paired link, so Android shows its code popup here, right after
-   * the user taps the box. Some phones fail the first read while the popup is open; it is retried
-   * until the user has had PAIRING_WAIT_MS to type the code. After this, the link is trusted.
-   */
-  async pairAndReadNetworks(): Promise<WifiNetwork[]> {
-    const deadline = Date.now() + PAIRING_WAIT_MS;
-    for (;;) {
-      try {
-        const characteristic = await this.device.readCharacteristicForService(SERVICE_UUID, NETWORKS_UUID);
-        return characteristic.value ? decodeNetworks(characteristic.value) : [];
-      } catch (error: unknown) {
-        if (!isPairingError(error) || Date.now() > deadline) {
-          throw error;
-        }
-        await new Promise((resolve) => setTimeout(resolve, PAIRING_RETRY_MS));
-      }
-    }
+  /** The Wi-Fi networks the box saw when its PAIRING screen opened, strongest first. */
+  async readNetworks(): Promise<WifiNetwork[]> {
+    const characteristic = await this.device.readCharacteristicForService(SERVICE_UUID, NETWORKS_UUID);
+    return characteristic.value ? decodeNetworks(characteristic.value) : [];
   }
 
-  /**
-   * Sends the Wi-Fi details. The first time, Android shows its pairing popup and the user types
-   * the code shown on the box; if that write fails while pairing, the user sends again.
-   */
-  async sendWifi(credentials: WifiCredentials): Promise<void> {
+  /** Sends the Wi-Fi details. The box answers on the status (paired, wrong_code, ...), not here. */
+  async sendWifi(credentials: WifiCredentials, pairing: PhonePairing): Promise<void> {
     await this.device.writeCharacteristicWithResponseForService(
-      SERVICE_UUID, CREDENTIALS_UUID, encodeCredentials(credentials),
+      SERVICE_UUID, CREDENTIALS_UUID, encodeCredentials(credentials, pairing),
     );
   }
 
@@ -125,24 +114,8 @@ export class BoxSession {
   }
 }
 
-const PAIRING_WAIT_MS = 60000;
-const PAIRING_RETRY_MS = 1500;
-
-const PAIRING_ERRORS = [
-  BleATTErrorCode.InsufficientAuthentication,
-  BleATTErrorCode.InsufficientEncryption,
-  BleATTErrorCode.InsufficientEncryptionKeySize,
-];
-
-function isPairingError(error: unknown): boolean {
-  return error instanceof BleError && error.attErrorCode !== null && PAIRING_ERRORS.includes(error.attErrorCode);
-}
-
 /** A sentence for the screen. Never includes the password: errors only carry BLE details. */
 export function describeError(error: unknown): string {
-  if (isPairingError(error)) {
-    return 'Pairing did not finish. Go back, then tap the box again and type the code shown on it.';
-  }
   if (error instanceof BleError) {
     return error.reason ?? error.message;
   }

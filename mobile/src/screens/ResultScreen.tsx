@@ -1,12 +1,18 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { BoxStatus } from '../ble/protocol';
+import { colors, fonts, space, type } from '../theme/tokens';
+import { Button } from '../ui/Button';
+import { OledPanel } from '../ui/OledPanel';
+import { Screen } from '../ui/Screen';
+import { Body, DotTitle, MonoLabel } from '../ui/typography';
 
-const RESULTS: Partial<Record<BoxStatus, { title: string; body: string }>> = {
-  connected: { title: 'Box is online', body: 'It will reconnect to this network by itself after a restart.' },
-  wrong_password: { title: 'Wrong password', body: 'The box could not join with that password.' },
-  not_found: { title: 'Network not found', body: 'The box cannot see that network. Check the name and that it is in range.' },
-  failed: { title: 'Could not connect', body: 'The box tried but could not join the network.' },
+// The box's own words (screen, ASCII uppercase) next to plain French for the person holding the phone.
+const RESULTS: Partial<Record<BoxStatus, { title: string; body: string; screen: string }>> = {
+  connected: { title: 'Boîte en ligne.', body: 'Elle se reconnectera seule à ce réseau après un redémarrage.', screen: 'WIFI OK' },
+  wrong_password: { title: 'Mot de passe incorrect.', body: 'La boîte n’a pas pu se connecter avec ce mot de passe.', screen: 'MAUVAIS MDP' },
+  not_found: { title: 'Réseau introuvable.', body: 'La boîte ne voit pas ce réseau. Vérifiez son nom et qu’il est à portée.', screen: 'RESEAU ABSENT' },
+  failed: { title: 'Connexion impossible.', body: 'La boîte a essayé mais n’a pas pu rejoindre le réseau.', screen: 'ECHEC WIFI' },
 };
 
 interface Props {
@@ -21,34 +27,40 @@ export function ResultScreen({ status, ssid, onRetry, onDone }: Props) {
   const result = RESULTS[status] ?? RESULTS.failed!;
 
   return (
-    <View style={styles.screen}>
-      <Text style={[styles.title, isOnline ? styles.success : styles.failure]}>{result.title}</Text>
-      <Text style={styles.network}>{ssid}</Text>
-      <Text style={styles.body}>{result.body}</Text>
+    <Screen>
+      <View style={styles.content}>
+        <MonoLabel style={styles.kicker}>Horizon Connect · étape 3 / 3</MonoLabel>
+        {/* The mascot is never sad (MASCOT.md): a failure shows it attentive, not unhappy. */}
+        <OledPanel
+          mood={isOnline ? 'happy' : 'look'}
+          lines={[result.screen]}
+          isLit={isOnline}
+          accessibilityLabel={`Écran de la boîte : ${result.title}`}
+        />
+        <DotTitle style={styles.title}>{result.title}</DotTitle>
+        <View style={styles.network}>
+          <MonoLabel>Réseau</MonoLabel>
+          <Text style={[styles.ssid, isOnline && styles.ssidLive]} numberOfLines={1}>{ssid}</Text>
+        </View>
+        <Body style={styles.body}>{result.body}</Body>
 
-      {!isOnline && (
-        <Pressable style={styles.button} onPress={onRetry}>
-          <Text style={styles.buttonText}>Try again</Text>
-        </Pressable>
-      )}
-      <Pressable style={isOnline ? styles.button : styles.secondary} onPress={onDone}>
-        <Text style={isOnline ? styles.buttonText : styles.secondaryText}>Done</Text>
-      </Pressable>
-    </View>
+        {!isOnline && <Button variant="action" label="Réessayer" onPress={onRetry} />}
+        <Button variant={isOnline ? 'action' : 'ghost'} label="Terminé" onPress={onDone} />
+      </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#0b0f14', padding: 24, paddingTop: 96 },
-  title: { fontSize: 30, fontWeight: '700', marginBottom: 8 },
-  success: { color: '#7ee2a8' },
-  failure: { color: '#ff8a7a' },
-  network: { color: '#e6f6ff', fontSize: 18, marginBottom: 16 },
-  body: { color: '#b8c7d4', fontSize: 16, lineHeight: 22, marginBottom: 32 },
-  button: {
-    backgroundColor: '#3d8bff', borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginBottom: 12,
+  content: { flex: 1, padding: space.gutter, paddingTop: space.top },
+  kicker: { marginBottom: 14 },
+  title: { marginBottom: 16 },
+  network: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    borderTopWidth: 1, borderBottomWidth: 1, borderColor: colors.rule, paddingVertical: 12, marginBottom: 16,
   },
-  buttonText: { color: '#0b0f14', fontSize: 17, fontWeight: '700' },
-  secondary: { borderWidth: 1, borderColor: '#24303b', borderRadius: 12, paddingVertical: 14, alignItems: 'center' },
-  secondaryText: { color: '#e6f6ff', fontSize: 17, fontWeight: '600' },
+  ssid: { fontFamily: fonts.mono, color: colors.ink, fontSize: 15, flexShrink: 1, marginLeft: 16 },
+  // Cyan: the box is now live on this network.
+  ssidLive: { color: colors.oled },
+  body: { fontSize: type.lede.fontSize, lineHeight: type.lede.lineHeight, marginBottom: 32 },
 });

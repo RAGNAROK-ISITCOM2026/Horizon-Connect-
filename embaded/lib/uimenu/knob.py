@@ -48,6 +48,10 @@ class Knob:
             self._pending_steps -= 1
         self._count = 0
 
+    def set_direction(self, direction):
+        """1 or -1: flips which way a turn moves the selection, e.g. for an 'inverse scroll' setting."""
+        self._direction = direction
+
     def take_steps(self):
         """Clicks turned since the last call: positive one way, negative the other."""
         irq_state = disable_irq()  # so a click arriving right now is not lost

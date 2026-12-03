@@ -1,5 +1,5 @@
 // Materials of the box model (from controller-3d-front.html), with the site's colour rule applied:
-// the case is matte black, the only light-emitting parts are the OLED and the ESP32 LED, both OLED cyan.
+// the case is matte black, the only light-emitting parts are the OLED and the ESP32's two LEDs, all OLED cyan.
 import { Color, MeshStandardMaterial, type ColorRepresentation } from "three";
 
 const std = (color: ColorRepresentation, roughness: number, metalness = 0): MeshStandardMaterial =>
@@ -23,7 +23,8 @@ export interface BoxMaterials {
   readonly ink: MeshStandardMaterial;
   /** The ESP32 GPIO LED: cyan while a Labo B PC is on. */
   readonly led: MeshStandardMaterial;
-  readonly ledRed: MeshStandardMaterial;
+  /** The DevKit's always-on power LED: cyan like everything that is on (red is reserved for actions). */
+  readonly ledPower: MeshStandardMaterial;
 }
 
 export function createMaterials(): BoxMaterials {
@@ -42,7 +43,7 @@ export function createMaterials(): BoxMaterials {
     amber: std(0xc8862a, 0.5),
     ink: std(0x08090a, 0.6),
     led: new MeshStandardMaterial({ color: 0x222222, emissive: 0x000000, emissiveIntensity: 2.5, roughness: 0.3 }),
-    ledRed: new MeshStandardMaterial({ color: 0x330000, emissive: 0xff2a1a, emissiveIntensity: 2, roughness: 0.3 }),
+    ledPower: new MeshStandardMaterial({ color: 0x222222, emissive: OLED_CYAN, emissiveIntensity: 1.2, roughness: 0.3 }),
   };
   // A strong environment reflection would turn the black case and knob grey-blue; keep only the light strips'
   // highlights on the bevels.

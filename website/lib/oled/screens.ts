@@ -27,6 +27,17 @@ export const OLED_TEXT = {
   alreadyOn: ["DEJA ALLUMEE"],
 } as const;
 
+/** The messages in plain French for screen readers: the OLED font has no accents ("ETEINTE", "5 MN"). */
+const TOAST_SPOKEN = new Map<readonly string[], string>([
+  [OLED_TEXT.closed, "salle éteinte, bonne nuit"],
+  [OLED_TEXT.opened, "salle allumée, bonjour"],
+  [OLED_TEXT.warned, "usager prévenu, arrêt dans 5 minutes"],
+  [OLED_TEXT.nothing, "rien à éteindre"],
+  [OLED_TEXT.alreadyOn, "déjà allumée"],
+]);
+
+export const spokenToast = (lines: readonly string[]): string => TOAST_SPOKEN.get(lines) ?? lines.join(" ").toLowerCase();
+
 /** Status line, ≤ 14 characters: "LAB B 4 LIBRES" · "LAB B 2 ACTIFS" · "LAB B ETEINT". "Libres" = on, nobody in front. */
 export function statusFor(room: Room): string {
   const on = countOn(room.pcs);

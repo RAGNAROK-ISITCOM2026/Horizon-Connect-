@@ -5,6 +5,7 @@ from time import sleep_ms
 
 _BEEP_MS, _GAP_MS = 60, 80  # same double beep as beepBuzzer() in the 3D preview
 _TICK_MS = 8  # very short click for each menu step; 3-5 is softer, 15 is louder
+_CLICK_MS = 25  # knob press: longer than the step tick, so the two can be told apart
 
 
 class Buzzer:
@@ -25,4 +26,9 @@ class Buzzer:
         # Blocking, but only a few ms: the screen doesn't notice.
         self._pin.value(1)
         sleep_ms(_TICK_MS)
+        self._pin.value(0)
+
+    def click(self):
+        self._pin.value(1)
+        sleep_ms(_CLICK_MS)
         self._pin.value(0)

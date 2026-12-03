@@ -2,7 +2,7 @@
 // see-through lid, ESP32 LED). Kept out of React on purpose: R3F renders `rig.root` as a primitive and calls
 // `update()` from its frame loop, so nothing here re-renders React 20 times a second.
 import {
-  EdgesGeometry, Group, LineBasicMaterial, LineSegments, Mesh, Vector3, type Camera, type Object3D, type Raycaster,
+  EdgesGeometry, Group, LineBasicMaterial, LineSegments, Mesh, MeshStandardMaterial, Vector3, type Camera, type Object3D, type Raycaster,
 } from "three";
 import { cubicBezier } from "motion/react";
 import { CASE, EXPLODE_OFFSET, EXPLODE_SHIFT_Z, KNOB, PRESS_DEPTH, STEP, type PartKey } from "@/components/box/model/dims";
@@ -60,6 +60,8 @@ export class BoxRig {
   private hasEdges = false;
   private knob = { angle: 0, velocity: 0, pressY: 0 };
   private ghostT = 0;
+  /** The ghostT last written to the materials, so a settled frame costs nothing. */
+  private appliedGhostT = 0;
   private explodeT = 0;
 
   constructor() {
@@ -124,9 +126,10 @@ export class BoxRig {
 
   private updateGhost(dt: number, input: RigInput): boolean {
     const target = input.isGhost ? 1 : 0;
-    if (this.ghostT === target && this.hasEdges === input.isGhost) return false;
+    if (this.ghostT === target && this.appliedGhostT === target) return false;
     if (input.isGhost) this.ensureEdges();
     this.ghostT = input.isReduced ? target : approach(this.ghostT, target, dt / GHOST_S);
+    this.appliedGhostT = this.ghostT;
     const e = easeRelay(this.ghostT);
     const caseMat = this.materials.case;
     const isSeeThrough = this.ghostT > 0;
@@ -202,7 +205,7 @@ export class BoxRig {
         o.geometry.dispose();
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         mats.forEach((mat) => {
-          if ("map" in mat && mat.map) mat.map.dispose();
+          if (mat instanceof MeshStandardMaterial) mat.map?.dispose();
           mat.dispose();
         });
       }

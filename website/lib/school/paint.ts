@@ -52,7 +52,8 @@ export interface SchoolFrame {
 
 interface Monitor { readonly rect: Rect; readonly state: PcState; readonly flat: number; readonly room: number }
 
-const BOOT_MS = 900;
+// Short on purpose: a longer raster left the first screen dark for ~1 s on slow devices.
+const BOOT_MS = 300;
 const ROOF_PARTS: readonly Rect[] = [PARAPET, ...ROOF_UNITS];
 const DYING_MS = 240;
 
@@ -91,7 +92,6 @@ function monitorTone(m: Monitor, f: SchoolFrame, x: number, y: number, pw: numbe
     return "monOff";
   }
   if (m.state === "off") return "monOff";
-  if (f.bootElapsed !== null && f.bootElapsed < 700 + m.room * 70) return "monOff";
   // A warned PC blinks (1.2 s period) while its user's countdown runs.
   if (m.state === "warned" && !f.isReduced && Math.floor(f.now / 600) % 2 === 1) return "dying";
   return m.state === "busy" ? "cyanBusy" : "cyan";
@@ -229,7 +229,7 @@ function paintGlow(ctx: CanvasRenderingContext2D, list: number[], pitch: number)
 
 /** Whether frames keep changing on their own (breathing, tube collapse, boot), so the loop must repaint. */
 export function isAnimating(f: Pick<SchoolFrame, "rooms" | "now" | "dyingSince" | "bootElapsed" | "isReduced">): boolean {
-  if (f.bootElapsed !== null && f.bootElapsed < BOOT_MS + 1200) return true;
+  if (f.bootElapsed !== null && f.bootElapsed < BOOT_MS + 100) return true;
   for (const since of f.dyingSince.values()) if (f.now - since < DYING_MS + 40) return true;
   if (f.isReduced) return false;
   return f.rooms.some((room) => room.pcs.some((pc) => pc.isOn));

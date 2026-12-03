@@ -19,9 +19,9 @@ export function useAutoplay(sectionRef: RefObject<HTMLElement | null>, isReduced
   const playback = useRef<Playback | null>(null);
 
   const stop = useCallback(() => {
-    playback.current?.stop();
+    const current = playback.current;
     playback.current = null;
-    STOP_EVENTS.forEach((type) => window.removeEventListener(type, stop));
+    current?.stop();
   }, []);
 
   useEffect(() => stop, [stop]);
@@ -47,8 +47,14 @@ export function useAutoplay(sectionRef: RefObject<HTMLElement | null>, isReduced
       onUpdate: (y) => window.scrollTo({ top: y, behavior: "instant" }),
       onComplete: stop,
     });
-    playback.current = { stop: () => controls.stop() };
+    const onInput = (): void => stop();
+    playback.current = {
+      stop: () => {
+        controls.stop();
+        STOP_EVENTS.forEach((type) => window.removeEventListener(type, onInput));
+      },
+    };
     // Registered after the click, so the key or tap that started playback does not stop it.
-    STOP_EVENTS.forEach((type) => window.addEventListener(type, stop, { passive: true }));
+    STOP_EVENTS.forEach((type) => window.addEventListener(type, onInput, { passive: true }));
   }, [isReduced, sectionRef, stop]);
 }

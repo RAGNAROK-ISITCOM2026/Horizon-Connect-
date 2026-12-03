@@ -29,16 +29,25 @@ class Wifi:
     def __init__(self):
         self._wlan = network.WLAN(network.STA_IF)
         self._started_ms = 0
+        self._has_start_failed = False
         self.ssid = None  # network being joined or joined; None when Wi-Fi is off
 
     def connect(self, ssid, password):
         """Starts joining; returns at once. Follow the result with status()."""
-        self._wlan.active(True)
-        if self._wlan.isconnected():
-            self._wlan.disconnect()
-        self._wlan.connect(ssid, password)
         self.ssid = ssid
         self._started_ms = ticks_ms()
+        self._has_start_failed = False
+        # Fails closed: if the radio can't start (on the ESP32 "WiFi Out of Memory" when Bluetooth
+        # holds the memory Wi-Fi needs), nothing is joined or saved and status() reports FAILED,
+        # so the box keeps running and the phone is told. The error never contains the password.
+        try:
+            self._wlan.active(True)
+            if self._wlan.isconnected():
+                self._wlan.disconnect()
+            self._wlan.connect(ssid, password)
+        except OSError as error:
+            print('wifi: could not start joining -', error)
+            self._has_start_failed = True
 
     def connect_saved(self):
         saved = load_credentials()
@@ -48,6 +57,8 @@ class Wifi:
     def status(self):
         if self.ssid is None:
             return IDLE
+        if self._has_start_failed:
+            return FAILED
         if self._wlan.isconnected():
             return CONNECTED
         code = self._wlan.status()
@@ -63,8 +74,8 @@ class Wifi:
         """Networks the box can see, strongest first: list of (name, signal in dBm, is_open).
 
         Blocks for about 2-4 s while the radio listens. Hidden networks are left out.
+        Leaves the radio on; the pairing screen turns it off (radio_off) before Bluetooth starts.
         """
-        was_active = self._wlan.active()
         self._wlan.active(True)
         # Fails open: if the radio is busy (e.g. still joining the saved network), the list is
         # empty and the phone can still type a network name by hand.
@@ -73,16 +84,27 @@ class Wifi:
         except OSError as error:
             print('wifi: scan failed -', error)
             results = []
-        if not was_active:
-            self._wlan.active(False)
         return _strongest_by_name(results)[:limit]
 
-    def forget(self):
-        """Deletes the saved network and turns Wi-Fi off. Returns False if the file couldn't be deleted."""
+    def addresses(self):
+        """(ip, mac) as text, e.g. ('192.168.1.23', '24:6F:28:11:A1:B2'). For the INFO screen."""
+        try:
+            ip = self._wlan.ipconfig('addr4')[0]
+        except AttributeError:  # MicroPython before 1.23 only has ifconfig()
+            ip = self._wlan.ifconfig()[0]
+        mac = ':'.join('%02X' % byte for byte in self._wlan.config('mac'))
+        return ip, mac
+
+    def radio_off(self):
+        """Turns the radio off; the saved network is kept (connect_saved() turns it back on)."""
         self.ssid = None
         if self._wlan.active():
             self._wlan.disconnect()
             self._wlan.active(False)
+
+    def forget(self):
+        """Deletes the saved network and turns Wi-Fi off. Returns False if the file couldn't be deleted."""
+        self.radio_off()
         return delete_credentials()
 
 

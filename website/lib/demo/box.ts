@@ -3,7 +3,7 @@ import type { DemoState, Mood } from "@/lib/types";
 import type { PixelBuffer } from "@/lib/oled/buffer";
 import { BOX_ROOM, countOn } from "@/lib/demo/rooms";
 import { drawMascot } from "@/lib/oled/mascot";
-import { drawBusyScreen, drawMenuScreen, drawToastScreen, MENU_SPOKEN, spokenStatus, statusFor } from "@/lib/oled/screens";
+import { drawBusyScreen, drawMenuScreen, drawToastScreen, MENU_SPOKEN, spokenStatus, spokenToast, statusFor } from "@/lib/oled/screens";
 
 /** The mascot "looks" at the menu for this long after any turn or press. */
 const LOOK_MS = 1500;
@@ -38,7 +38,7 @@ export function boxSpeech(state: DemoState): string {
   const { busy, toast, sel } = state.box;
   const prefix = `Écran de la boîte du ${room.name} : `;
   if (busy) return `${prefix}${busy.action === "close" ? "extinction en cours" : "ouverture en cours"}.`;
-  if (toast) return `${prefix}${toast.lines.join(" ").toLowerCase()}.`;
+  if (toast) return `${prefix}${spokenToast(toast.lines)}.`;
   return `${prefix}${spokenStatus(room)}. Choix : ${MENU_SPOKEN[sel]}.`;
 }
 

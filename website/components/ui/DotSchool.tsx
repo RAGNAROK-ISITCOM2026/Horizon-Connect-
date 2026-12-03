@@ -10,6 +10,7 @@ import { DEFAULT_CAMERA } from "@/lib/school/geometry";
 import { isAnimating, paintSchool } from "@/lib/school/paint";
 import { useFrame } from "@/lib/hooks/useFrame";
 import { useReducedMotionSafe } from "@/lib/hooks/useReducedMotionSafe";
+import { useLowPower } from "@/lib/hooks/useLowPower";
 
 export interface DotSchoolProps {
   /** The rooms to show (store state, or a scripted state such as storyRoomsAt(p)). */
@@ -35,27 +36,36 @@ const pitchFor = (viewportWidth: number): number => (viewportWidth >= 1024 ? 10 
 
 interface Size { readonly width: number; readonly height: number; readonly pitch: number; readonly dpr: number }
 
-function useCanvasSize(boxRef: RefObject<HTMLDivElement | null>): Size | null {
+function useCanvasSize(boxRef: RefObject<HTMLDivElement | null>, isLowPower: boolean): Size | null {
   const [size, setSize] = useState<Size | null>(null);
   useEffect(() => {
     const box = boxRef.current;
     if (!box) return;
+    // Low power paints at 1×: a full-screen canvas at 2× is four times the pixels for the CPU to fill.
+    const maxDpr = isLowPower ? 1 : 2;
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;
-      setSize({ width, height, pitch: pitchFor(window.innerWidth), dpr: Math.min(2, window.devicePixelRatio || 1) });
+      setSize({ width, height, pitch: pitchFor(window.innerWidth), dpr: Math.min(maxDpr, window.devicePixelRatio || 1) });
     });
     observer.observe(box);
     return () => observer.disconnect();
-  }, [boxRef]);
+  }, [boxRef, isLowPower]);
   return size;
 }
+
+/**
+ * The wrapper must be positioned for the canvas inside it, but a caller's own `absolute`/`fixed` must win:
+ * Tailwind emits `.relative` after `.absolute`, so adding both collapsed the hero and dashboard panels to 0 px.
+ */
+const positionFor = (className: string): string => (/(^|\s)(absolute|fixed|sticky)(\s|$)/.test(className) ? "" : "relative");
 
 export function DotSchool({ rooms, camera = DEFAULT_CAMERA, stars = 0, opacity = 1, message = null, boot = false, label, className = "" }: DotSchoolProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const isReduced = useReducedMotionSafe();
+  const isLowPower = useLowPower();
   const isVisible = useInView(boxRef, { margin: "200px 0px" });
-  const size = useCanvasSize(boxRef);
+  const size = useCanvasSize(boxRef, isLowPower);
   const memo = useRef({ key: "", states: [] as string[], dying: new Map<number, number>(), bootStart: null as number | null, lastPaint: 0 });
 
   useEffect(() => {
@@ -82,19 +92,20 @@ export function DotSchool({ rooms, camera = DEFAULT_CAMERA, stars = 0, opacity =
     };
     canvas.style.opacity = String(read(opacity));
     const key = `${cam.x.toFixed(2)}|${cam.y.toFixed(2)}|${cam.zoom.toFixed(4)}|${frame.stars.toFixed(3)}|${frame.message}|${m.states.join()}`;
-    const isMoving = isAnimating(frame);
+    // Low power skips the breathing repaints (lit windows hold still); scroll, collapse and boot still repaint.
+    const isMoving = isAnimating({ ...frame, isReduced: isReduced || isLowPower });
     // Breathing alone repaints at ~30 fps; camera moves, collapses and boot repaint every frame.
     if (key === m.key && (!isMoving || now - m.lastPaint < 33)) return;
     m.key = key;
     m.lastPaint = now;
     ctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
     paintSchool(ctx, frame);
-  }, isVisible && size !== null);
+  }, isVisible && size !== null, isLowPower ? 30 : 60);
 
   return (
     <div
       ref={boxRef}
-      className={`dot-grid relative overflow-hidden ${className}`}
+      className={`dot-grid ${positionFor(className)} overflow-hidden ${className}`}
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}

@@ -1,7 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 
 import { FoundBox, isBluetoothOn, requestBluetoothPermissions, scanForBoxes } from '../ble/boxConnection';
+import { forgetRememberedBox, loadRememberedBox } from '../phone/pairingMemory';
+import { colors, fonts, space, type } from '../theme/tokens';
+import { Button, TextLink } from '../ui/Button';
+import { GlyphStrip } from '../ui/GlyphStrip';
+import { OledPanel } from '../ui/OledPanel';
+import { Panel } from '../ui/Panel';
+import { Screen } from '../ui/Screen';
+import { Body, DotTitle, MonoLabel, Problem } from '../ui/typography';
 
 const SCAN_MS = 15000;
 
@@ -15,6 +23,7 @@ export function FindBoxScreen({ onSelect }: Props) {
   const [problem, setProblem] = useState<string | null>(null);
   const stopScan = useRef<(() => void) | null>(null);
   const scanTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [rememberedBox, setRememberedBox] = useState<FoundBox | null>(null);
 
   function stop() {
     stopScan.current?.();
@@ -30,11 +39,11 @@ export function FindBoxScreen({ onSelect }: Props) {
     setProblem(null);
     setBoxes([]);
     if (!(await requestBluetoothPermissions())) {
-      setProblem('Bluetooth permission is needed to find the box.');
+      setProblem('L’autorisation Bluetooth est nécessaire pour trouver la boîte.');
       return;
     }
     if (!(await isBluetoothOn())) {
-      setProblem('Turn Bluetooth on, then search again.');
+      setProblem('Activez le Bluetooth, puis relancez la recherche.');
       return;
     }
     setIsScanning(true);
@@ -48,50 +57,93 @@ export function FindBoxScreen({ onSelect }: Props) {
     scanTimer.current = setTimeout(stop, SCAN_MS);
   }
 
-  useEffect(() => stop, []);
+  useEffect(() => {
+    void loadRememberedBox().then(setRememberedBox);
+    return stop;
+  }, []);
+
+  function open(box: FoundBox) {
+    stop();
+    onSelect(box);
+  }
+
+  async function forget() {
+    if (await forgetRememberedBox()) {
+      setRememberedBox(null);
+    } else {
+      setProblem('Impossible d’oublier la boîte.');
+    }
+  }
+
+  const otherBoxes = boxes.filter((box) => box.id !== rememberedBox?.id);
+  const screenLines = isScanning ? ['RECHERCHE', 'APPAIRAGE'] : ['PRETE', 'APPAIRAGE'];
 
   return (
-    <View style={styles.screen}>
-      <Text style={styles.title}>Find your box</Text>
-      <Text style={styles.body}>On the box, open SETTINGS → PAIRING. Then search here.</Text>
+    <Screen>
+      <View style={styles.content}>
+        <MonoLabel style={styles.kicker}>Horizon Connect · étape 1 / 3</MonoLabel>
+        <DotTitle style={styles.title}>Trouvez votre boîte.</DotTitle>
+        <Body style={styles.lede}>Sur la boîte, ouvrez SETTINGS → PAIRING. Puis lancez la recherche ici.</Body>
 
-      <Pressable style={styles.button} onPress={search} disabled={isScanning}>
-        {isScanning ? <ActivityIndicator color="#0b0f14" /> : <Text style={styles.buttonText}>Search</Text>}
-      </Pressable>
+        <OledPanel
+          mood={isScanning ? 'look' : 'awake'}
+          lines={screenLines}
+          isLit={isScanning}
+          accessibilityLabel={isScanning ? 'Écran de la boîte : recherche en cours.' : 'Écran de la boîte : prête pour l’appairage.'}
+        />
 
-      {problem && <Text style={styles.problem}>{problem}</Text>}
-      {isScanning && boxes.length === 0 && <Text style={styles.hint}>Searching…</Text>}
-
-      <FlatList
-        data={boxes}
-        keyExtractor={(box) => box.id}
-        renderItem={({ item }) => (
-          <Pressable
-            style={styles.box}
-            onPress={() => {
-              stop();
-              onSelect(item);
-            }}
-          >
-            <Text style={styles.boxName}>{item.name}</Text>
-            <Text style={styles.hint}>Tap to set up Wi-Fi</Text>
-          </Pressable>
+        {rememberedBox && (
+          <Panel isLive>
+            <MonoLabel style={styles.liveLabel}>Votre boîte</MonoLabel>
+            <Text style={styles.boxName}>{rememberedBox.name}</Text>
+            <Body>Touchez « Se connecter », pas besoin de chercher.</Body>
+            <View style={styles.rememberedActions}>
+              <Button variant="action" label="Se connecter" onPress={() => open(rememberedBox)} />
+              <TextLink onPress={forget}>Oublier cette boîte</TextLink>
+            </View>
+          </Panel>
         )}
-      />
-    </View>
+
+        <Button
+          variant={rememberedBox ? 'ghost' : 'action'}
+          label={isScanning ? 'Recherche…' : 'Rechercher'}
+          onPress={search}
+          isDisabled={isScanning}
+        />
+
+        {isScanning && (
+          <View style={styles.scanning}>
+            <GlyphStrip dots={18} isRunning accessibilityLabel="Recherche des boîtes en cours" />
+            {boxes.length === 0 && <MonoLabel style={styles.scanningLabel}>Recherche…</MonoLabel>}
+          </View>
+        )}
+        {problem && <Problem>{problem}</Problem>}
+
+        {otherBoxes.length > 0 && <MonoLabel style={styles.listLabel}>Boîtes à proximité · {otherBoxes.length}</MonoLabel>}
+        <FlatList
+          data={otherBoxes}
+          keyExtractor={(box) => box.id}
+          renderItem={({ item }) => (
+            <Panel onPress={() => open(item)} accessibilityLabel={`${item.name}, configurer le Wi-Fi`}>
+              <Text style={styles.boxName}>{item.name}</Text>
+              <MonoLabel>Toucher pour configurer le Wi-Fi →</MonoLabel>
+            </Panel>
+          )}
+        />
+      </View>
+    </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#0b0f14', padding: 24, paddingTop: 64 },
-  title: { color: '#e6f6ff', fontSize: 28, fontWeight: '700', marginBottom: 8 },
-  body: { color: '#b8c7d4', fontSize: 16, lineHeight: 22, marginBottom: 24 },
-  hint: { color: '#7d8b97', fontSize: 14 },
-  problem: { color: '#ff8a7a', fontSize: 15, marginBottom: 16 },
-  button: {
-    backgroundColor: '#3d8bff', borderRadius: 12, paddingVertical: 14, alignItems: 'center', marginBottom: 24,
-  },
-  buttonText: { color: '#0b0f14', fontSize: 17, fontWeight: '700' },
-  box: { borderWidth: 1, borderColor: '#24303b', borderRadius: 12, padding: 16, marginBottom: 12 },
-  boxName: { color: '#e6f6ff', fontSize: 18, fontWeight: '600', marginBottom: 4 },
+  content: { flex: 1, padding: space.gutter, paddingTop: space.top },
+  kicker: { marginBottom: 14 },
+  title: { marginBottom: 12 },
+  lede: { fontSize: type.lede.fontSize, lineHeight: type.lede.lineHeight, marginBottom: 24 },
+  liveLabel: { color: colors.oled, marginBottom: 6 },
+  boxName: { fontFamily: fonts.sansMedium, color: colors.ink, ...type.h3, marginBottom: 4 },
+  rememberedActions: { marginTop: 14 },
+  scanning: { flexDirection: 'row', alignItems: 'center', marginBottom: 16 },
+  scanningLabel: { marginLeft: 12 },
+  listLabel: { marginTop: 8, marginBottom: 10 },
 });

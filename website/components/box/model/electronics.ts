@@ -90,7 +90,7 @@ function espSmallParts(m: BoxMaterials): Mesh[] {
   const T = ESP.T, out: Mesh[] = [];
   for (const z of [-9, 9]) out.push(slab([4, 1.5, 3.4], m.metal, [-22, T, z]), slab([1.8, 0.7, 1.6], m.plastic, [-22, T + 1.5, z]));
   out.push(slab([6.5, 1.6, 3.5], m.chip, [-13, T, -8]), slab([5, 0.9, 5], m.chip, [-6, T, 4]));
-  out.push(slab([1.6, 0.6, 0.8], m.ledRed, [-18, T, -5.5]), slab([1.6, 0.6, 0.8], m.led, [-18, T, 5.5]));
+  out.push(slab([1.6, 0.6, 0.8], m.ledPower, [-18, T, -5.5]), slab([1.6, 0.6, 0.8], m.led, [-18, T, 5.5]));
   const resistors: ReadonlyArray<readonly [number, number]> = [[-14, 1], [-12, -3], [-3, -3], [-2, -8], [-9, 8]];
   for (const [x, z] of resistors) out.push(slab([1.6, 0.5, 0.8], m.amber, [x, T, z]));
   return out;

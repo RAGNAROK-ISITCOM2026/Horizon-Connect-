@@ -4,14 +4,15 @@
 export const SERVICE_UUID = 'fb4fe225-8b70-4d44-aba8-6e8c5b95ea5c';
 export const CREDENTIALS_UUID = 'f738913e-ebd2-424b-94b7-67f13dd51ad4';
 export const STATUS_UUID = 'a0aeeb55-470c-4690-91d2-3369d58fbbc8';
-export const NETWORKS_UUID = '22f7719a-c7fb-4299-b269-dd10d85d674b'; // reading it needs pairing
+export const NETWORKS_UUID = '22f7719a-c7fb-4299-b269-dd10d85d674b';
 
 export const BOX_NAME_PREFIX = 'RAGNAROK-';
 export const MTU = 185; // the credentials must fit in one write
-export const CREDENTIALS_MAX_BYTES = 160;
+export const CREDENTIALS_MAX_BYTES = 180;
 
 const STATUSES = [
-  'waiting', 'paired', 'rejected', 'bad_request',
+  // rejected: the box doesn't know this phone and no code was sent.
+  'waiting', 'paired', 'rejected', 'wrong_code', 'too_many_tries', 'bad_request',
   'connecting', 'connected', 'wrong_password', 'not_found', 'failed',
 ] as const;
 export type BoxStatus = (typeof STATUSES)[number];
@@ -30,6 +31,20 @@ export interface WifiCredentials {
   password: string;
 }
 
+/**
+ * Who is sending: pairing is done by this app, not by Android. The first time, the code shown on the
+ * box proves the user is in front of it; then the box remembers phoneId and the code is null.
+ */
+export interface PhonePairing {
+  phoneId: string; // 16 lowercase hex characters
+  code: string | null;
+}
+
+/** Why the box would refuse this code, or null if it is 6 digits. */
+export function findCodeProblem(code: string): string | null {
+  return /^\d{6}$/.test(code) ? null : 'Type the 6-digit code shown on the box.';
+}
+
 /** Why the box would refuse these credentials, or null if they are fine (same rules as ble_setup.py). */
 export function findCredentialsProblem({ ssid, password }: WifiCredentials): string | null {
   const ssidBytes = utf8Encode(ssid).length;
@@ -42,9 +57,10 @@ export function findCredentialsProblem({ ssid, password }: WifiCredentials): str
   return null;
 }
 
-/** The credentials as the Base64 value the box expects. Throws if they are too long to send. */
-export function encodeCredentials(credentials: WifiCredentials): string {
-  const bytes = utf8Encode(JSON.stringify({ ssid: credentials.ssid, password: credentials.password }));
+/** The request as the Base64 value the box expects. Throws if it is too long to send. */
+export function encodeCredentials(credentials: WifiCredentials, pairing: PhonePairing): string {
+  const request = { ssid: credentials.ssid, password: credentials.password, phone: pairing.phoneId };
+  const bytes = utf8Encode(JSON.stringify(pairing.code === null ? request : { ...request, code: pairing.code }));
   if (bytes.length > CREDENTIALS_MAX_BYTES) {
     throw new Error('The network name and password are too long to send.');
   }

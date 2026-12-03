@@ -33,12 +33,14 @@ export function Reveal({ children, variant = "rise", delay = 0, as = "div", clas
   const isReduced = useReducedMotionSafe();
   // Only className, children and motion props are passed, which every element accepts alike.
   const Tag = motion[as] as typeof motion.div;
-  if (isReduced) return <Tag className={className}>{children}</Tag>;
+  // Distinct keys: the page hydrates with motion allowed, so a reduced-motion visitor switches branches right
+  // after hydration. Remounting drops the hidden initial style; reusing the element would keep it invisible.
+  if (isReduced) return <Tag key="still" className={className}>{children}</Tag>;
   const transition = variant === "sweep"
     ? { duration: DURATION.sweep, ease: EASE_SWEEP, delay }
     : { duration: DURATION.reveal, ease: EASE_GLIDE, delay };
   return (
-    <Tag className={className} initial={HIDDEN[variant]} whileInView={SHOWN[variant]} viewport={VIEWPORT_ONCE} transition={transition}>
+    <Tag key="reveal" className={className} initial={HIDDEN[variant]} whileInView={SHOWN[variant]} viewport={VIEWPORT_ONCE} transition={transition}>
       {children}
     </Tag>
   );

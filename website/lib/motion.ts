@@ -25,5 +25,5 @@ export const SPRING_KNOB: Transition = { type: "spring", stiffness: 320, damping
 /** Smooths scroll progress before it drives a camera, so a mouse wheel does not jerk it. */
 export const SPRING_SCROLL = { stiffness: 120, damping: 30, mass: 0.4 } as const;
 
-/** Default whileInView options for reveals: once, when 40% visible. */
-export const VIEWPORT_ONCE = { once: true, amount: 0.4 } as const;
+/** Default whileInView options for reveals: once, when 15% visible (40% left tall blocks blank on fast scrolls). */
+export const VIEWPORT_ONCE = { once: true, amount: 0.15 } as const;

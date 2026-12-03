@@ -28,7 +28,7 @@ class ProgressScreen:
 
 
 class MessageScreen:
-    """One or two centred lines. Any turn or press closes it early."""
+    """One to three centred lines. Any turn or press closes it early."""
 
     is_dismissable = True
 
@@ -43,6 +43,6 @@ class MessageScreen:
         return now - self.start >= self.duration_ms
 
     def draw(self, display, x, w, now):
-        top = 12 if len(self.lines) == 1 else 6
+        top = {1: 12, 2: 6}.get(len(self.lines), 1)  # three lines fill the 32 px screen
         for i, line in enumerate(self.lines):
             display.text_centered(x, top + i * 11, w, line)
