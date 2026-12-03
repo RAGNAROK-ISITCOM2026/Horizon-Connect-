@@ -1,0 +1,108 @@
+# Wi-Fi: joins a network and keeps its name and password in wifi.json on the box's flash.
+# The password is never printed or logged.
+
+import errno
+import json
+import os
+
+import network
+from time import ticks_ms, ticks_diff
+
+WIFI_FILE = 'wifi.json'
+_CONNECT_TIMEOUT_MS = 20000
+
+# These words are also the BLE status values the phone app reads (see ble_setup.py).
+IDLE = 'idle'
+CONNECTING = 'connecting'
+CONNECTED = 'connected'
+WRONG_PASSWORD = 'wrong_password'
+NOT_FOUND = 'not_found'
+FAILED = 'failed'
+
+# The ESP32 often reports a wrong password as a handshake timeout instead of STAT_WRONG_PASSWORD.
+_WRONG_PASSWORD_CODES = tuple(getattr(network, name) for name in ('STAT_WRONG_PASSWORD', 'STAT_HANDSHAKE_TIMEOUT')
+                              if hasattr(network, name))
+_NOT_FOUND_CODE = getattr(network, 'STAT_NO_AP_FOUND', None)
+
+
+class Wifi:
+    def __init__(self):
+        self._wlan = network.WLAN(network.STA_IF)
+        self._started_ms = 0
+        self.ssid = None  # network being joined or joined; None when Wi-Fi is off
+
+    def connect(self, ssid, password):
+        """Starts joining; returns at once. Follow the result with status()."""
+        self._wlan.active(True)
+        if self._wlan.isconnected():
+            self._wlan.disconnect()
+        self._wlan.connect(ssid, password)
+        self.ssid = ssid
+        self._started_ms = ticks_ms()
+
+    def connect_saved(self):
+        saved = load_credentials()
+        if saved:
+            self.connect(*saved)
+
+    def status(self):
+        if self.ssid is None:
+            return IDLE
+        if self._wlan.isconnected():
+            return CONNECTED
+        code = self._wlan.status()
+        if code in _WRONG_PASSWORD_CODES:
+            return WRONG_PASSWORD
+        if code == _NOT_FOUND_CODE:
+            return NOT_FOUND
+        if ticks_diff(ticks_ms(), self._started_ms) > _CONNECT_TIMEOUT_MS:
+            return FAILED
+        return CONNECTING
+
+    def forget(self):
+        """Deletes the saved network and turns Wi-Fi off. Returns False if the file couldn't be deleted."""
+        self.ssid = None
+        if self._wlan.active():
+            self._wlan.disconnect()
+            self._wlan.active(False)
+        return delete_credentials()
+
+
+def load_credentials():
+    # Fails open: no file (normal before the first pairing) or a damaged one means no Wi-Fi;
+    # the box keeps working offline.
+    try:
+        with open(WIFI_FILE) as f:
+            data = json.load(f)
+    except OSError:
+        return None
+    except ValueError:
+        print('wifi: saved network is damaged; pair again')
+        return None
+    if not isinstance(data, dict):
+        return None
+    ssid, password = data.get('ssid'), data.get('password')
+    if not isinstance(ssid, str) or not isinstance(password, str):
+        return None
+    return ssid, password
+
+
+def save_credentials(ssid, password):
+    # Fails open: if the flash can't be written, Wi-Fi still works until the next reboot.
+    try:
+        with open(WIFI_FILE, 'w') as f:
+            json.dump({'ssid': ssid, 'password': password}, f)
+    except OSError as error:
+        print('wifi: could not save the network -', error)
+
+
+def delete_credentials():
+    # Fails closed: if the file can't be deleted, report it, so the screen never says
+    # "forgotten" while the password is still on the flash.
+    try:
+        os.remove(WIFI_FILE)
+    except OSError as error:
+        if error.args[0] != errno.ENOENT:
+            print('wifi: could not delete the saved network -', error)
+            return False
+    return True
