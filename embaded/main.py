@@ -1,9 +1,9 @@
 # Ragnarok box: builds the menu, runs the actions and draws the mascot, using the uimenu library.
-# The PC is not really switched yet: the PC link is not designed (RAGNAROK-CONTROLLER.md, section 9).
-# UPDATE is a placeholder for now. PAIRING sets up Wi-Fi from the phone app over Bluetooth.
-# Without Wi-Fi, OPEN/CLOSE PC and INFO are hidden; on Wi-Fi, PAIRING is hidden (RESET FACTORY
-# erases the network, then PAIRING shows again). Only the PC action that applies is shown:
-# OPEN PC while closed, CLOSE PC while on.
+# PCs are controlled through the agent app running on each of them (agents.py, AGENTS menu): the
+# header shows how many paired PCs are on, e.g. 3/4 AGENT. UPDATE is a placeholder for now.
+# PAIRING sets up Wi-Fi from the phone app over Bluetooth.
+# Without Wi-Fi, AGENTS, ADD AGENT and INFO are hidden and the agents' HTTP server is off; on Wi-Fi,
+# PAIRING is hidden (RESET FACTORY erases the network, then PAIRING shows again).
 
 import errno
 import json
@@ -16,8 +16,12 @@ import ssd1306
 from uimenu import Display, Item, Knob, Lang, Menu, MessageScreen, ProgressScreen
 
 import mascot
+from add_agent_screen import AddAgentScreen
+from agents import AgentHub
+from agents_menu import AgentsMenu
 from ble_setup import forget_phones
 from buzzer import Buzzer
+from http_api import HttpApi
 from pairing_screen import PairingScreen
 import wifi as wifi_status
 from wifi import Wifi, delete_credentials
@@ -34,8 +38,9 @@ TEXT_W = OLED_W - TEXT_X
 MENU_Y = 11  # under the header line
 FRAME_MS = 20
 MESSAGE_MS, LOOK_MS = 1800, 1500
-OPEN_MS, CLOSE_MS, UPDATE_MS = 2600, 2000, 3000
+UPDATE_MS = 3000
 INFO_MS, RESET_MS = 15000, 1500
+SERVER_RETRY_MS = 5000  # wait before reopening the agents' port after it failed to open
 
 SETTINGS_FILE = 'settings.json'
 DEFAULT_LANG = 'en'
@@ -45,9 +50,12 @@ TEXT = {
     'en': {
         'open_pc': 'OPEN PC', 'close_pc': 'CLOSE PC', 'settings': 'SETTINGS', 'update': 'UPDATE',
         'pairing': 'PAIRING', 'language': 'LANGUAGE', 'english': 'ENGLISH', 'french': 'FRANCAIS',
-        'agents': '4/4 AGENT', 'pc_closed': 'PC CLOSED', 'pc_is_on': 'PC IS ON',
-        'opening': 'OPENING PC', 'closing': 'CLOSING PC', 'updating': 'UPDATING',
-        'hello': 'HELLO!', 'good_night': 'GOOD NIGHT', 'up_to_date': 'UP TO DATE',
+        'agent_word': 'AGENT', 'agents_menu': 'AGENTS', 'add_agent': 'ADD AGENT', 'no_agent': 'NO AGENT',
+        'agent_wait': 'WAITING AGENT', 'agent_added': 'AGENT ADDED', 'agents_full': 'AGENTS FULL',
+        'too_many_tries': 'TOO MANY TRIES', 'agent_removed': 'AGENT REMOVED',
+        'closing': 'CLOSING PC', 'pc_status': 'STATUS', 'remove': 'REMOVE', 'remove_yes': 'YES REMOVE',
+        'close_sent': 'CLOSE SENT', 'within_30s': 'WITHIN 30 S', 'wake_sent': 'WAKE SENT',
+        'pc_off': 'PC OFF', 'idle': 'IDLE', 'updating': 'UPDATING', 'up_to_date': 'UP TO DATE',
         'info': 'INFO', 'invert_knob': 'INVERT KNOB', 'reset_factory': 'RESET FACTORY',
         'reset_yes': 'YES ERASE ALL', 'resetting': 'RESETTING', 'error': 'ERROR',
         'code': 'CODE', 'phone_wait': 'WAITING PHONE', 'phone_paired': 'PHONE PAIRED', 'scanning': 'SCANNING WIFI',
@@ -58,9 +66,12 @@ TEXT = {
     'fr': {
         'open_pc': 'OUVRIR PC', 'close_pc': 'FERMER PC', 'settings': 'PARAMETRES', 'update': 'MISE A JOUR',
         'pairing': 'APPAIRAGE', 'language': 'LANGUE', 'english': 'ENGLISH', 'french': 'FRANCAIS',
-        'agents': '4/4 AGENT', 'pc_closed': 'PC FERME', 'pc_is_on': 'PC ALLUME',
-        'opening': 'OUVERTURE PC', 'closing': 'FERMETURE PC', 'updating': 'MISE A JOUR',
-        'hello': 'BONJOUR!', 'good_night': 'BONNE NUIT', 'up_to_date': 'A JOUR',
+        'agent_word': 'AGENT', 'agents_menu': 'AGENTS', 'add_agent': 'AJOUT AGENT', 'no_agent': 'AUCUN AGENT',
+        'agent_wait': 'ATTENTE AGENT', 'agent_added': 'AGENT AJOUTE', 'agents_full': 'AGENTS PLEINS',
+        'too_many_tries': 'TROP D ESSAIS', 'agent_removed': 'AGENT SUPPRIME',
+        'closing': 'FERMETURE PC', 'pc_status': 'ETAT', 'remove': 'SUPPRIMER', 'remove_yes': 'OUI SUPPRIMER',
+        'close_sent': 'ARRET ENVOYE', 'within_30s': 'SOUS 30 S', 'wake_sent': 'REVEIL ENVOYE',
+        'pc_off': 'PC ETEINT', 'idle': 'INACTIF', 'updating': 'MISE A JOUR', 'up_to_date': 'A JOUR',
         'info': 'INFOS', 'invert_knob': 'SENS INVERSE', 'reset_factory': 'REINIT USINE',
         'reset_yes': 'OUI EFFACER', 'resetting': 'REINIT', 'error': 'ERREUR',
         'code': 'CODE', 'phone_wait': 'ATTENTE TEL', 'phone_paired': 'TEL APPAIRE', 'scanning': 'RECHERCHE WIFI',
@@ -123,10 +134,13 @@ class App:
         self.lang = lang
         self.settings = settings  # what save_settings() writes: language and knob direction
         self.now = 0
-        self.is_pc_on = False
-        self.overlay = None  # a ProgressScreen, MessageScreen or PairingScreen shown over the menu
+        self.overlay = None  # a ProgressScreen, MessageScreen, PairingScreen or AddAgentScreen
         self.last_input = -LOOK_MS
         self.should_beep = False
+        self.hub = AgentHub()
+        self.api = HttpApi(self.hub.handle)
+        self._server_retry_at = 0
+        self.agents_menu = AgentsMenu(self.hub, self)
         self.menu = Menu(self._build_menu(), lang)
 
     def _build_menu(self):
@@ -136,39 +150,39 @@ class App:
         ]
         settings = [
             Item('pairing', self.open_pairing, is_visible=lambda: not self.is_online()),
+            Item('add_agent', self.open_add_agent, is_visible=self.is_online),
             Item('info', self.open_info, is_visible=self.is_online),
             Item('language', children=languages),
             Item('invert_knob', self.toggle_knob, is_checked=lambda: self.settings['is_knob_inverted']),
             Item('reset_factory', children=[Item('reset_yes', self.reset_factory)]),
         ]
         return [
-            Item('open_pc', lambda: self.switch_pc(True), is_visible=lambda: self.is_online() and not self.is_pc_on),
-            Item('close_pc', lambda: self.switch_pc(False), is_visible=lambda: self.is_online() and self.is_pc_on),
+            Item('agents_menu', children=self.agents_menu.items, is_visible=self.is_online),
             Item('settings', children=settings),
             Item('update', self.start_update),
         ]
 
     # ───────── Actions ─────────
     def show_message(self, keys, mood):
-        self.overlay = MessageScreen([self.lang.t(k) for k in keys], MESSAGE_MS, self.now, tag=mood)
+        self.show_lines([self.lang.t(k) for k in keys], mood)
 
-    def switch_pc(self, wants_on):
-        # The menu only offers the action that applies, so wants_on is never the current state.
-        title = self.lang.t('opening' if wants_on else 'closing')
-        duration = OPEN_MS if wants_on else CLOSE_MS
-        self.overlay = ProgressScreen(title, duration, self.now,
-                                      on_done=lambda: self._pc_switched(wants_on), tag=mascot.WORK)
+    def show_lines(self, lines, mood):
+        self.overlay = MessageScreen(lines, MESSAGE_MS, self.now, tag=mood)
 
-    def _pc_switched(self, is_on):
-        self.is_pc_on = is_on
+    def announce(self, keys, mood):
+        """A message with the double beep, for an action sent to a PC."""
+        self.show_message(keys, mood)
         self.should_beep = True
-        if is_on:
-            self.show_message(['pc_is_on', 'hello'], mascot.HAPPY)
-        else:
-            self.show_message(['pc_closed', 'good_night'], mascot.SLEEP)
+
+    def is_any_pc_on(self):
+        return self.hub.online_count() > 0
 
     def open_pairing(self):
         self.overlay = PairingScreen(self.wifi, self.lang)
+
+    def open_add_agent(self):
+        ip, _ = self.wifi.addresses()
+        self.overlay = AddAgentScreen(self.hub, self.lang, ip)
 
     def is_online(self):
         return self.wifi.status() == wifi_status.CONNECTED
@@ -183,7 +197,7 @@ class App:
     def reset_factory(self):
         # Fails closed: restarts only if every file was erased, so it never claims a reset that
         # didn't happen. A list, not and/or, so every erase is tried even after a failure.
-        results = [delete_credentials(), forget_phones(), delete_settings()]
+        results = [delete_credentials(), forget_phones(), delete_settings(), self.hub.forget()]
         if not all(results):
             self.show_message(['reset_factory', 'error'], mascot.LOOK)
             return
@@ -209,12 +223,25 @@ class App:
     # ───────── Frame loop ─────────
     def tick(self, now):
         self.now = now
+        self.hub.now = now
+        self._serve()
         self._handle_input()
         self._update_overlay()
         self._render()  # draw first, so the beep comes with the new mascot face
         if self.should_beep:
             self.should_beep = False
             self.buzzer.double_beep()
+
+    def _serve(self):
+        # The agents' server follows Wi-Fi: off while offline and during PAIRING (Wi-Fi is off then),
+        # back by itself once Wi-Fi is.
+        if not self.is_online():
+            self.api.stop()
+            return
+        if not self.api.is_running and self.now >= self._server_retry_at:
+            if not self.api.start():
+                self._server_retry_at = self.now + SERVER_RETRY_MS
+        self.api.poll()
 
     def _handle_input(self):
         steps = self.knob.take_steps()
@@ -263,7 +290,7 @@ class App:
             return self.overlay.tag
         if self.now - self.last_input < LOOK_MS:
             return mascot.LOOK
-        return mascot.AWAKE if self.is_pc_on else mascot.SLEEP
+        return mascot.AWAKE if self.is_any_pc_on() else mascot.SLEEP
 
     def _render(self):
         d = self.display
@@ -272,7 +299,7 @@ class App:
             self.overlay.draw(d, 0, OLED_W, self.now)
             d.show()
             return
-        mascot.draw(d, self._mood(), self.now, self.is_pc_on)
+        mascot.draw(d, self._mood(), self.now, self.is_any_pc_on())
         if self.overlay:
             self.overlay.draw(d, TEXT_X, TEXT_W, self.now)
         else:
@@ -281,16 +308,18 @@ class App:
         d.show()
 
     def _draw_header(self):
-        # Inside a submenu the header shows its title; at the root, the agent count.
-        # '4/4 AGENT' is a fixed placeholder until the agent feature is designed (maintainer, 2026-12-03).
+        # Inside a submenu the header shows its title; at the root, PCs on / PCs paired.
         d = self.display
-        key = self.menu.title_key() or 'agents'
-        d.text(TEXT_X, 1, self.lang.t(key))
-        if self.is_pc_on:
+        title = self.menu.title_key()
+        if title:
+            d.text(TEXT_X, 1, self.lang.t(title))
+        else:
+            d.text(TEXT_X, 1, '%d/%d %s' % (self.hub.online_count(), len(self.hub.agents), self.lang.t('agent_word')))
+        if self.is_any_pc_on():
             d.fill_rect(122, 2, 5, 5)
         else:
             d.rect(122, 2, 5, 5)
-        if not self.menu.title_key():  # root only: submenu titles like RESET FACTORY reach x 114
+        if not title:  # root only: submenu titles like RESET FACTORY reach x 114
             self._draw_wifi_icon()
         d.dotted_hline(TEXT_X, 10, TEXT_W)
 

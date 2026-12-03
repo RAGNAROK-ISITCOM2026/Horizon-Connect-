@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Ragnarok Agent</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <header>
+    <img src="mascot.png" alt="" width="32" height="32">
+    <span class="brand">RAGNAROK</span>
+    <span class="tag">agent</span>
+  </header>
+
+  <main>
+    <section id="view-pairing" hidden>
+      <h1>Pair with your box</h1>
+      <p class="hint">On the box: SETTINGS → ADD AGENT, then type the code it shows.</p>
+      <form id="pair-form" autocomplete="off">
+        <label for="code">Code</label>
+        <input id="code" class="code" inputmode="text" maxlength="9" placeholder="XXXX XXXX" spellcheck="false" required>
+        <label for="name">PC name</label>
+        <input id="name" maxlength="32" spellcheck="false" required>
+        <button id="pair-button" type="submit">Pair</button>
+      </form>
+      <p id="pair-message" class="message" role="status"></p>
+    </section>
+
+    <section id="view-status" hidden>
+      <h1>Paired</h1>
+      <dl>
+        <dt>Box</dt><dd id="box-ip" class="mono">—</dd>
+        <dt>Link</dt><dd><span id="link-dot" class="dot"></span><span id="link-text">—</span></dd>
+      </dl>
+      <p id="link-reason" class="hint"></p>
+      <button id="forget-button" class="quiet" type="button">Forget this box</button>
+      <p id="status-message" class="message" role="status"></p>
+    </section>
+
+    <section id="view-closing" hidden>
+      <p id="closing-text" class="countdown">Ragnarok will shut down this PC in <span id="seconds" class="mono">60</span> s</p>
+      <p id="close-error" class="message error" role="alert" hidden></p>
+      <div class="buttons">
+        <button id="keep-button" type="button">Keep it on</button>
+        <button id="shutdown-button" class="danger" type="button">Shut down now</button>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

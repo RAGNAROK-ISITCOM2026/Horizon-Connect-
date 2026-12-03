@@ -1,0 +1,88 @@
+/* Dark, small, OLED-like: black ground, white and cyan text, monospace accents. */
+:root {
+  --ink: #e8f6f8;
+  --dim: #7d9197;
+  --cyan: #50f0ff;
+  --red: #ff5c6c;
+  --line: #1c2a30;
+  --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #000;
+  color: var(--ink);
+  font: 14px/1.4 system-ui, "Segoe UI", "Noto Sans", sans-serif;
+  user-select: none;
+  overflow: hidden;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+header img { image-rendering: pixelated; }
+.brand { font-family: var(--mono); font-weight: 700; letter-spacing: 0.2em; }
+.tag { font-family: var(--mono); color: var(--cyan); font-size: 12px; }
+
+main { padding: 18px 20px; }
+[hidden] { display: none !important; }
+
+h1 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+.hint { margin: 0 0 12px; color: var(--dim); font-size: 12px; }
+.mono { font-family: var(--mono); }
+
+form { display: grid; grid-template-columns: 70px 1fr; gap: 8px 10px; align-items: center; }
+label { color: var(--dim); font-size: 12px; }
+
+input {
+  width: 100%;
+  padding: 7px 9px;
+  background: #050a0c;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font: inherit;
+  outline: none;
+}
+
+input:focus { border-color: var(--cyan); }
+input.code { font-family: var(--mono); font-size: 18px; letter-spacing: 0.15em; color: var(--cyan); }
+
+button {
+  padding: 8px 14px;
+  background: var(--cyan);
+  color: #000;
+  border: 1px solid var(--cyan);
+  border-radius: 4px;
+  font: 600 13px var(--mono);
+  cursor: pointer;
+}
+
+button:disabled { opacity: 0.5; cursor: default; }
+button.quiet { background: transparent; color: var(--ink); border-color: var(--line); }
+button.quiet:hover { border-color: var(--red); color: var(--red); }
+button.danger { background: transparent; color: var(--red); border-color: var(--red); }
+form button { grid-column: 2; justify-self: start; }
+
+.message { min-height: 1.4em; margin: 10px 0 0; font-size: 12px; color: var(--cyan); }
+.message.error { color: var(--red); }
+
+dl { display: grid; grid-template-columns: 70px 1fr; gap: 6px 10px; margin: 12px 0; }
+dt { color: var(--dim); font-size: 12px; }
+dd { margin: 0; display: flex; align-items: center; gap: 8px; }
+
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
+.dot.online { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
+.dot.offline { background: var(--red); }
+
+.countdown { margin: 18px 0 22px; font-size: 20px; line-height: 1.35; text-align: center; }
+.countdown .mono { color: var(--cyan); font-size: 34px; font-weight: 700; }
+.buttons { display: flex; justify-content: center; gap: 12px; }

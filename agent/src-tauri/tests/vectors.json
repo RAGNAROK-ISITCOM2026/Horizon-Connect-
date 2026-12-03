@@ -1,0 +1,16 @@
+{
+  "_comment": "Generated from embaded/agents.py (the box). The agent must reproduce every value.",
+  "box_ip": "192.168.31.193",
+  "code": "5Z2URMHH",
+  "code_host16": 8129,
+  "code_secret": 11259375,
+  "own_ip_example": "192.168.5.20",
+  "agent_nonce_hex": "000102030405060708090a0b0c0d0e0f",
+  "pair_request_proof_hex": "80ae86a69b9979956876eb5969ff2cf7e3a15446da4b3d6594008e972717af94",
+  "pair_reply_json": "{\"id\": \"01020304\", \"nonce\": \"101112131415161718191a1b1c1d1e1f\", \"key\": \"c7e776c05bb2979c038da00a07127e0073adfc99a8defece8ee9e49f2ec86509\", \"proof\": \"61d76217e6a7daa25413c7b3f409c245529fdf467d83616eb43d7b5aa5c76e11\"}",
+  "expected_key_hex": "6465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f80818283",
+  "beat_body": "{\"id\": \"01020304\", \"seq\": 1733200000000, \"on\": true, \"cpu\": 12, \"temp\": null, \"idle_s\": 300, \"busy\": false, \"closing\": false}",
+  "beat_sig_hex": "eec3a18655cc0369c2b743ad9b016f55bf8cda99886410f95eaf51354610f807",
+  "reply_body": "{\"seq\": 1733200000000, \"action\": \"close\"}",
+  "reply_sig_hex": "2a22c92d6e1719bf1475ef0e51708405e87cbc37d23a847386c3d6a9803bdc33"
+}

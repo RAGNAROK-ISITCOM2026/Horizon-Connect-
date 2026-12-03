@@ -1,0 +1,160 @@
+# Ragnarok agent (agent/): tests on every change, Windows + Linux release on an agent-v* tag.
+# How to cut a release: agent/README.md.
+#
+# Every action is pinned to a full commit SHA, with its version in the trailing comment: a tag can be
+# moved to other code, a SHA cannot (CLAUDE.md §7, no floating tags).
+
+name: agent
+
+on:
+  pull_request:
+    paths:
+      - 'agent/**'
+      - '.github/workflows/agent.yml'
+  push:
+    branches: [main]
+    # GitHub ignores the paths filter for tag pushes, so every agent-v* tag runs.
+    tags: ['agent-v*']
+    paths:
+      - 'agent/**'
+      - '.github/workflows/agent.yml'
+  # Manual test run. It never releases: the release job also requires a tag push.
+  workflow_dispatch:
+
+# Least privilege: only the release job may write (to create the release and upload its assets).
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-${{ github.ref }}
+  # A newer push makes an older test run pointless, but a half-uploaded release must not be cut off.
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_TOOLCHAIN: 1.99.1
+  BUN_VERSION: 1.4.2
+  # Tauri 2 on Linux. libdbus-1-dev: tao links libdbus through pkg-config (Cargo.lock: tao -> dbus
+  # -> libdbus-sys). No libssl-dev: reqwest is built without TLS and Cargo.lock has no openssl-sys.
+  # file: used by the AppImage bundler.
+  LINUX_PACKAGES: >-
+    build-essential pkg-config file patchelf
+    libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: agent/src-tauri
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Nothing here pushes; keep the token out of .git/config.
+          persist-credentials: false
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES
+
+      # dtolnay/rust-toolchain has no releases; pinned to a commit of its master branch.
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master as of 2026-12-03 (no releases)
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          components: clippy
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: agent/src-tauri -> target
+
+      # --locked: fail if Cargo.lock is out of date instead of silently resolving new versions.
+      - name: Test
+        run: cargo test --locked
+
+      - name: Clippy
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+  release:
+    # Tag pushes only: a manual run on a tag ref must not publish anything.
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/agent-v')
+    needs: test
+    permissions:
+      contents: write
+    strategy:
+      # One platform failing must not cancel the other's upload half way.
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # tauri-action talks to the API with GITHUB_TOKEN; git itself never needs it.
+          persist-credentials: false
+
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES
+
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master as of 2026-12-03 (no releases)
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+
+      # Cargo.toml is the only place the version lives (tauri.conf.json has none, so Tauri reads it
+      # from Cargo.toml). A tag that disagrees would publish files named with the wrong version.
+      # cargo metadata parses the manifest properly instead of grepping it.
+      - name: Check the tag matches the Cargo.toml version
+        shell: bash
+        env:
+          # Passed through env, never interpolated into the script, so a tag name cannot inject code.
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 --manifest-path agent/src-tauri/Cargo.toml \
+            | jq -r '.packages[] | select(.name == "ragnarok-agent") | .version')
+          if [ -z "$version" ]; then
+            echo "::error::Could not read the ragnarok-agent version from agent/src-tauri/Cargo.toml"
+            exit 1
+          fi
+          if [ "$TAG" != "agent-v$version" ]; then
+            echo "::error::Tag '$TAG' does not match agent/src-tauri/Cargo.toml version '$version'. Expected tag 'agent-v$version': bump the version in Cargo.toml or tag the right commit."
+            exit 1
+          fi
+          echo "Tag $TAG matches Cargo.toml version $version"
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: agent/src-tauri -> target
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+
+      # --frozen-lockfile: build with exactly the committed bun.lock, or fail.
+      - name: Install the Tauri CLI
+        working-directory: agent
+        run: bun install --frozen-lockfile
+
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: agent
+          tauriScript: bun tauri
+          tagName: ${{ github.ref_name }}
+          releaseName: Ragnarok Agent ${{ github.ref_name }}
+          releaseBody: |
+            Download the file for your PC:
+            - Windows: the file ending in `-setup.exe`.
+            - Linux: the `.deb` (Debian, Ubuntu) or the `.AppImage` (any distribution; make it executable first).
+
+            These builds are not code-signed: Windows SmartScreen will warn on first launch
+            ("More info" → "Run anyway").
+          releaseDraft: false
+          prerelease: false
+          # The app has no updater configured, so there is no latest.json to publish.
+          uploadUpdaterJson: false
