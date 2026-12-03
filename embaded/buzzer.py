@@ -1,0 +1,21 @@
+# Active buzzer wired straight to a GPIO (no transistor): 1 = sound, 0 = silent.
+
+from machine import Pin
+from time import sleep_ms
+
+_BEEP_MS, _GAP_MS = 60, 80  # same double beep as beepBuzzer() in the 3D preview
+
+
+class Buzzer:
+    def __init__(self, pin):
+        self._pin = Pin(pin, Pin.OUT, value=0)
+
+    def double_beep(self):
+        # Blocking on purpose: 200 ms is short, the frame loop is too coarse for 60 ms beeps,
+        # and knob turns made meanwhile are still counted by the Knob's interrupts.
+        for i in range(2):
+            self._pin.value(1)
+            sleep_ms(_BEEP_MS)
+            self._pin.value(0)
+            if i == 0:
+                sleep_ms(_GAP_MS)
