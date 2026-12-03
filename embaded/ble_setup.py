@@ -1,14 +1,17 @@
 # Bluetooth setup: lets a phone that paired with the on-screen code send the Wi-Fi name and password.
 #
 # Security: LE Secure pairing with MITM protection. The box shows a random 6-digit code and the
-# phone's system popup asks for it. The credentials characteristic only accepts writes over a link
-# authenticated that way, and _receive() checks it again.
+# phone's system popup asks for it. The phone pairs as soon as it connects, because reading the
+# networks list needs an authenticated link; after that the link is trusted for this connection.
+# The credentials characteristic only accepts writes over that link, and _receive() checks it again.
 #
 # Protocol (keep in step with mobile/src/ble/protocol.ts):
 #   service      fb4fe225-8b70-4d44-aba8-6e8c5b95ea5c
 #   credentials  f738913e-ebd2-424b-94b7-67f13dd51ad4  write (authenticated):
 #                UTF-8 JSON {"ssid": "...", "password": "..."}, at most 160 bytes
 #   status       a0aeeb55-470c-4690-91d2-3369d58fbbc8  read + notify: one ASCII word, see STATUS_WORDS
+#   networks     22f7719a-c7fb-4299-b269-dd10d85d674b  read (authenticated): UTF-8 JSON [[name, rssi, is_open 0/1], ...],
+#                strongest first, at most 180 bytes (weakest networks dropped to fit)
 
 import json
 import os
@@ -28,17 +31,24 @@ _IO_CAPABILITY_DISPLAY_ONLY = const(0)
 _FLAG_READ = const(0x0002)
 _FLAG_WRITE = const(0x0008)
 _FLAG_NOTIFY = const(0x0010)
+_FLAG_READ_AUTHENTICATED = const(0x0400)
 _FLAG_WRITE_AUTHENTICATED = const(0x2000)
 
 _SERVICE_UUID = bluetooth.UUID('fb4fe225-8b70-4d44-aba8-6e8c5b95ea5c')
 _CREDENTIALS_UUID = bluetooth.UUID('f738913e-ebd2-424b-94b7-67f13dd51ad4')
 _STATUS_UUID = bluetooth.UUID('a0aeeb55-470c-4690-91d2-3369d58fbbc8')
+_NETWORKS_UUID = bluetooth.UUID('22f7719a-c7fb-4299-b269-dd10d85d674b')
 _SERVICE = (_SERVICE_UUID, (
     (_CREDENTIALS_UUID, _FLAG_WRITE | _FLAG_WRITE_AUTHENTICATED),
     (_STATUS_UUID, _FLAG_READ | _FLAG_NOTIFY),
+    # Not secret, but authenticated on purpose: the phone's first read of it triggers the pairing popup,
+    # so pairing happens when the user taps the box, before any Wi-Fi details are typed.
+    (_NETWORKS_UUID, _FLAG_READ | _FLAG_READ_AUTHENTICATED),
 ))
 
 _CREDENTIALS_MAX_BYTES = 160
+# Fits one read at the MTU the phone asks for (185 - 3 bytes of header), so no long reads are needed.
+_NETWORKS_MAX_BYTES = 180
 _MTU = 185  # the phone asks for this so the credentials fit in one write
 _ADV_INTERVAL_US = 250000
 
@@ -53,12 +63,14 @@ class BleSetup:
         self._conn = None
         self._credentials_handle = None
         self._status_handle = None
+        self._networks_handle = None
         self._received = None  # (ssid, password) waiting for take_credentials()
         self.is_authenticated = False
         self.passkey = 0
         self.name = ''
 
-    def start(self):
+    def start(self, networks):
+        """networks: list of (name, rssi, is_open) from Wifi.scan(), offered to the phone."""
         ble = self._ble
         ble.active(True)
         ble.config(mtu=_MTU, bond=False, mitm=True, le_secure=True, io=_IO_CAPABILITY_DISPLAY_ONLY)
@@ -66,8 +78,10 @@ class BleSetup:
         self.name = 'RAGNAROK-%02X%02X' % (mac[-2], mac[-1])
         ble.config(gap_name=self.name)
         ble.irq(self._on_event)
-        ((self._credentials_handle, self._status_handle),) = ble.gatts_register_services((_SERVICE,))
+        ((self._credentials_handle, self._status_handle, self._networks_handle),) = ble.gatts_register_services((_SERVICE,))
         ble.gatts_set_buffer(self._credentials_handle, _CREDENTIALS_MAX_BYTES)
+        ble.gatts_set_buffer(self._networks_handle, _NETWORKS_MAX_BYTES)
+        ble.gatts_write(self._networks_handle, encode_networks(networks))
         # A new code each time the screen opens; os.urandom uses the ESP32's hardware RNG.
         self.passkey = int.from_bytes(os.urandom(4), 'big') % 1000000
         self.set_status('waiting')
@@ -152,6 +166,17 @@ def parse_credentials(raw):
     if password and not 8 <= len(password) <= 63:  # empty = open network; WPA2 needs 8-63
         return None
     return ssid, password
+
+
+def encode_networks(networks):
+    """The networks as compact JSON, dropping the weakest until it fits _NETWORKS_MAX_BYTES."""
+    # Built by hand rather than json.dumps(separators=...), which older MicroPython builds lack.
+    rows = ['[%s,%d,%d]' % (json.dumps(name), rssi, 1 if is_open else 0) for name, rssi, is_open in networks]
+    while True:
+        encoded = ('[' + ','.join(rows) + ']').encode()
+        if len(encoded) <= _NETWORKS_MAX_BYTES:
+            return encoded
+        rows.pop()
 
 
 def _ad_field(ad_type, value):

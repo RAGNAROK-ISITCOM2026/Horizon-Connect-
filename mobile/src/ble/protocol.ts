@@ -4,6 +4,7 @@
 export const SERVICE_UUID = 'fb4fe225-8b70-4d44-aba8-6e8c5b95ea5c';
 export const CREDENTIALS_UUID = 'f738913e-ebd2-424b-94b7-67f13dd51ad4';
 export const STATUS_UUID = 'a0aeeb55-470c-4690-91d2-3369d58fbbc8';
+export const NETWORKS_UUID = '22f7719a-c7fb-4299-b269-dd10d85d674b'; // reading it needs pairing
 
 export const BOX_NAME_PREFIX = 'RAGNAROK-';
 export const MTU = 185; // the credentials must fit in one write
@@ -16,6 +17,13 @@ const STATUSES = [
 export type BoxStatus = (typeof STATUSES)[number];
 
 export const FINAL_STATUSES: readonly BoxStatus[] = ['connected', 'wrong_password', 'not_found', 'failed'];
+
+/** A network the box can see (the box only uses 2.4 GHz). */
+export interface WifiNetwork {
+  ssid: string;
+  rssi: number; // signal in dBm: -50 is strong, -80 is weak
+  isOpen: boolean;
+}
 
 export interface WifiCredentials {
   ssid: string;
@@ -49,6 +57,25 @@ export function decodeStatus(valueBase64: string): BoxStatus | null {
   return (STATUSES as readonly string[]).includes(text) ? (text as BoxStatus) : null;
 }
 
+/** The box's network list: JSON [[name, rssi, is_open 0/1], ...], strongest first. */
+export function decodeNetworks(valueBase64: string): WifiNetwork[] {
+  let rows: unknown;
+  // Fails open: an unreadable list means an empty one, and the user types the network name instead.
+  try {
+    rows = JSON.parse(utf8Decode(fromBase64(valueBase64)));
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(rows)) {
+    return [];
+  }
+  return rows.flatMap((row: unknown) =>
+    Array.isArray(row) && typeof row[0] === 'string' && typeof row[1] === 'number'
+      ? [{ ssid: row[0], rssi: row[1], isOpen: row[2] === 1 }]
+      : [],
+  );
+}
+
 // ───────── Bytes ─────────
 // Written here instead of relying on TextEncoder/btoa, so the encoding doesn't depend on
 // which globals the JavaScript engine provides.
@@ -68,6 +95,21 @@ function utf8Encode(text: string): number[] {
     }
   }
   return bytes;
+}
+
+function utf8Decode(bytes: number[]): string {
+  let text = '';
+  for (let i = 0; i < bytes.length; ) {
+    const first = bytes[i];
+    const length = first < 0x80 ? 1 : first < 0xe0 ? 2 : first < 0xf0 ? 3 : 4;
+    let code = length === 1 ? first : first & (0xff >> (length + 1));
+    for (let k = 1; k < length; k++) {
+      code = (code << 6) | ((bytes[i + k] ?? 0) & 0x3f);
+    }
+    text += String.fromCodePoint(code);
+    i += length;
+  }
+  return text;
 }
 
 const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';

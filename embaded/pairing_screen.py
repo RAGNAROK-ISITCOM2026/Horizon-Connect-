@@ -1,4 +1,4 @@
-# SETTINGS → PAIRING: turns Bluetooth on, shows the box name and the pairing code,
+# SETTINGS → PAIRING: scans Wi-Fi, turns Bluetooth on, shows the box name and the pairing code,
 # then joins the Wi-Fi network the phone sends. A knob press leaves and turns Bluetooth off.
 #
 # Same shape as uimenu's screens (draw, is_finished, on_done, is_dismissable, tag), plus
@@ -24,7 +24,8 @@ class PairingScreen:
         self._result = None    # last Wi-Fi status word, or None before the phone sent anything
         self._tried_ssid = ''  # kept for the screen: after a failure the box rejoins its old network
         self._ble = BleSetup()
-        self._ble.start()
+        self._is_started = False         # Bluetooth on, after the Wi-Fi scan
+        self._has_shown_scanning = False
 
     @property
     def tag(self):
@@ -38,9 +39,13 @@ class PairingScreen:
         return False
 
     def close(self):
-        self._ble.stop()
+        if self._is_started:
+            self._ble.stop()
 
     def update(self, now):
+        if not self._is_started:
+            self._start()
+            return
         credentials = self._ble.take_credentials()
         if credentials:
             self._pending = credentials
@@ -60,7 +65,20 @@ class PairingScreen:
             self._pending = None
             self._wifi.connect_saved()  # go back to the old network, if there was one
 
+    def _start(self):
+        # The scan blocks for a few seconds, so the first frame only shows SCANNING; the scan runs
+        # on the next one. Bluetooth starts after it, so the phone always reads the full list.
+        if not self._has_shown_scanning:
+            self._has_shown_scanning = True
+            return
+        self._ble.start(self._wifi.scan())
+        self._is_started = True
+
     def draw(self, display, x, w, now):
+        if not self._is_started:
+            display.text(x, 1, self._lang.t('pairing'))
+            display.text(x, 12, self._lang.t('scanning'))
+            return
         display.text(x, 1, self._ble.name)
         if self._result is None:
             display.text(x, 12, self._lang.t('code') + ' %06d' % self._ble.passkey)

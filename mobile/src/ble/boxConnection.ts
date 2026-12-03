@@ -5,8 +5,8 @@ import { PermissionsAndroid, Platform } from 'react-native';
 import { BleATTErrorCode, BleError, BleManager, Device, State, Subscription } from 'react-native-ble-plx';
 
 import {
-  BOX_NAME_PREFIX, BoxStatus, CREDENTIALS_UUID, MTU, SERVICE_UUID, STATUS_UUID,
-  WifiCredentials, decodeStatus, encodeCredentials,
+  BOX_NAME_PREFIX, BoxStatus, CREDENTIALS_UUID, MTU, NETWORKS_UUID, SERVICE_UUID, STATUS_UUID,
+  WifiCredentials, WifiNetwork, decodeNetworks, decodeStatus, encodeCredentials,
 } from './protocol';
 
 export interface FoundBox {
@@ -88,6 +88,27 @@ export class BoxSession {
   }
 
   /**
+   * Pairs with the box, then returns the Wi-Fi networks it saw (strongest first).
+   * The list can only be read over a paired link, so Android shows its code popup here, right after
+   * the user taps the box. Some phones fail the first read while the popup is open; it is retried
+   * until the user has had PAIRING_WAIT_MS to type the code. After this, the link is trusted.
+   */
+  async pairAndReadNetworks(): Promise<WifiNetwork[]> {
+    const deadline = Date.now() + PAIRING_WAIT_MS;
+    for (;;) {
+      try {
+        const characteristic = await this.device.readCharacteristicForService(SERVICE_UUID, NETWORKS_UUID);
+        return characteristic.value ? decodeNetworks(characteristic.value) : [];
+      } catch (error: unknown) {
+        if (!isPairingError(error) || Date.now() > deadline) {
+          throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, PAIRING_RETRY_MS));
+      }
+    }
+  }
+
+  /**
    * Sends the Wi-Fi details. The first time, Android shows its pairing popup and the user types
    * the code shown on the box; if that write fails while pairing, the user sends again.
    */
@@ -104,18 +125,25 @@ export class BoxSession {
   }
 }
 
+const PAIRING_WAIT_MS = 60000;
+const PAIRING_RETRY_MS = 1500;
+
 const PAIRING_ERRORS = [
   BleATTErrorCode.InsufficientAuthentication,
   BleATTErrorCode.InsufficientEncryption,
   BleATTErrorCode.InsufficientEncryptionKeySize,
 ];
 
+function isPairingError(error: unknown): boolean {
+  return error instanceof BleError && error.attErrorCode !== null && PAIRING_ERRORS.includes(error.attErrorCode);
+}
+
 /** A sentence for the screen. Never includes the password: errors only carry BLE details. */
 export function describeError(error: unknown): string {
+  if (isPairingError(error)) {
+    return 'Pairing did not finish. Go back, then tap the box again and type the code shown on it.';
+  }
   if (error instanceof BleError) {
-    if (error.attErrorCode !== null && PAIRING_ERRORS.includes(error.attErrorCode)) {
-      return 'Pairing is needed: type the code shown on the box in the popup, then send again.';
-    }
     return error.reason ?? error.message;
   }
   return error instanceof Error ? error.message : String(error);

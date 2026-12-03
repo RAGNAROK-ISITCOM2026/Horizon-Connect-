@@ -59,6 +59,24 @@ class Wifi:
             return FAILED
         return CONNECTING
 
+    def scan(self, limit=10):
+        """Networks the box can see, strongest first: list of (name, signal in dBm, is_open).
+
+        Blocks for about 2-4 s while the radio listens. Hidden networks are left out.
+        """
+        was_active = self._wlan.active()
+        self._wlan.active(True)
+        # Fails open: if the radio is busy (e.g. still joining the saved network), the list is
+        # empty and the phone can still type a network name by hand.
+        try:
+            results = self._wlan.scan()
+        except OSError as error:
+            print('wifi: scan failed -', error)
+            results = []
+        if not was_active:
+            self._wlan.active(False)
+        return _strongest_by_name(results)[:limit]
+
     def forget(self):
         """Deletes the saved network and turns Wi-Fi off. Returns False if the file couldn't be deleted."""
         self.ssid = None
@@ -66,6 +84,22 @@ class Wifi:
             self._wlan.disconnect()
             self._wlan.active(False)
         return delete_credentials()
+
+
+def _strongest_by_name(scan_results):
+    # A network with several access points shows up once per access point; keep the strongest.
+    # scan() tuples are (ssid, bssid, channel, rssi, security, hidden); security 0 = open.
+    best = {}
+    for ssid_bytes, _, _, rssi, security, _ in scan_results:
+        try:
+            ssid = ssid_bytes.decode()
+        except UnicodeError:
+            continue
+        if ssid and (ssid not in best or rssi > best[ssid][0]):
+            best[ssid] = (rssi, security == 0)
+    networks = [(ssid, rssi, is_open) for ssid, (rssi, is_open) in best.items()]
+    networks.sort(key=lambda network: network[1], reverse=True)
+    return networks
 
 
 def load_credentials():
