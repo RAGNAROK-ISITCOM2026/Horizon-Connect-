@@ -39,12 +39,15 @@ class Menu:
         return parent.key if parent else None
 
     def turn(self, direction):
+        """Moves the selection. Returns False if it was already at the end and couldn't move."""
         level = self._level()
+        old_sel = level.sel
         level.sel = max(0, min(len(level.items) - 1, level.sel + direction))
         if level.sel < level.top:
             level.top = level.sel
         elif level.sel >= level.top + self._rows:
             level.top = level.sel - self._rows + 1
+        return level.sel != old_sel
 
     def press(self):
         level = self._level()

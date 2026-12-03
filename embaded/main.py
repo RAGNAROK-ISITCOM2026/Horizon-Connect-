@@ -151,8 +151,9 @@ class App:
             if self.overlay.is_dismissable:
                 self.overlay = None
             return
-        if steps:
-            self.menu.turn(steps)
+        # Silent at the top or bottom of the list, so the end can be felt.
+        if steps and self.menu.turn(steps):
+            self.buzzer.tick()
         if is_pressed:
             self.menu.press()
 
