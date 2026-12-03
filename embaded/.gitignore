@@ -1,0 +1,4 @@
+# Caches Python créés quand le code tourne sur le PC (tests, simulateur). La carte ne les utilise
+# pas : MicroPython compile lui-même les fichiers .py qu'on lui copie.
+__pycache__/
+*.py[cod]
