@@ -1,0 +1,12 @@
+# Local MQTT broker for the Ragnarok server. Run: podman compose up -d (or docker compose up -d).
+services:
+  mosquitto:
+    image: docker.io/library/eclipse-mosquitto:2.1.4-alpine
+    container_name: ragnarok-mosquitto
+    # 127.0.0.1 only: the broker accepts anonymous clients (see mosquitto/mosquitto.conf), so it must
+    # never listen on a public interface.
+    ports:
+      - "127.0.0.1:1883:1883"
+    volumes:
+      - ./mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro,Z
+    restart: unless-stopped

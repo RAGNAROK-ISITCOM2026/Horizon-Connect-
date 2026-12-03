@@ -1,0 +1,9 @@
+node_modules/
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+# Settings saved by the dashboard (price history, thresholds): local data, not source.
+data/
+.env
+.env.local
