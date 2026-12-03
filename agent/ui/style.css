@@ -1,88 +1,174 @@
-/* Dark, small, OLED-like: black ground, white and cyan text, monospace accents. */
+/* « Glyph Nocturne », the look of the website and the mobile app.
+   OWNER of the colours, fonts and radii: website/app/globals.css (@theme). These are a COPY, like
+   mobile/src/theme/tokens.ts; change a value there first, then in both copies.
+   Three colour roles, never mixed:
+     - monochrome (night / rule / ink) for everything at rest;
+     - OLED cyan for anything that is ON or live (lit pixels, the online link, running dots);
+     - signal red for ACTIONS only (the main button of a view). Never for a state, never as text colour. */
+
+@font-face { font-family: "Doto"; src: url("fonts/Doto_700Bold.ttf") format("truetype"); font-weight: 700; }
+@font-face { font-family: "Space Grotesk"; src: url("fonts/SpaceGrotesk_400Regular.ttf") format("truetype"); font-weight: 400; }
+@font-face { font-family: "Space Grotesk"; src: url("fonts/SpaceGrotesk_500Medium.ttf") format("truetype"); font-weight: 500; }
+@font-face { font-family: "Space Mono"; src: url("fonts/SpaceMono_400Regular.ttf") format("truetype"); font-weight: 400; }
+@font-face { font-family: "Space Mono"; src: url("fonts/SpaceMono_700Bold.ttf") format("truetype"); font-weight: 700; }
+
 :root {
-  --ink: #e8f6f8;
-  --dim: #7d9197;
-  --cyan: #50f0ff;
-  --red: #ff5c6c;
-  --line: #1c2a30;
-  --mono: ui-monospace, "JetBrains Mono", "DejaVu Sans Mono", Consolas, monospace;
+  --night-0: #050506;   /* window background */
+  --night-1: #0b0b0d;   /* panels, inputs */
+  --night-2: #121215;   /* pressed */
+  --oled-black: #000;   /* only inside the OLED screen */
+  --rule: #1c1c20;
+  --rule-strong: #2a2c31;
+  --dot-off: #17181b;   /* LED off */
+  --ink: #f2f0eb;
+  --ink-2: #a8a6a0;
+  --ink-3: #8a8883;     /* labels >= 12px only */
+  --oled: #8fd8ff;
+  --oled-mid: #3f7894;
+  --oled-soft: rgba(143, 216, 255, 0.1);
+  --oled-line: rgba(143, 216, 255, 0.4);
+  --signal: #d61a22;    /* with white text ~5.1:1 (AA) */
+  --signal-press: #b3131a;
+  --radius-card: 12px;
+  --radius-oled: 3px;
+  --dots: "Doto", "Space Mono", ui-monospace, monospace;
+  --sans: "Space Grotesk", system-ui, sans-serif;
+  --mono: "Space Mono", ui-monospace, monospace;
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 
 html, body {
   margin: 0;
   height: 100%;
-  background: #000;
-  color: var(--ink);
-  font: 14px/1.4 system-ui, "Segoe UI", "Noto Sans", sans-serif;
-  user-select: none;
   overflow: hidden;
+  user-select: none;
+  background-color: var(--night-0);
+  /* The website's dot grid: off LEDs behind everything. */
+  background-image: radial-gradient(circle at center, var(--dot-off) 1.1px, transparent 1.5px);
+  background-size: 8px 8px;
+  color: var(--ink-2);
+  font: 15px/22px var(--sans);
 }
 
-header {
+main { padding: 28px 24px 24px; }
+
+/* Typography: dots for titles, grotesque for reading, mono for small uppercase labels. */
+.kicker, .label {
+  margin: 0 0 12px;
+  font: 11px/14px var(--mono);
+  letter-spacing: 1.6px;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.label.live { color: var(--oled); }
+h1 { margin: 0 0 10px; font: 700 32px/34px var(--dots); color: var(--ink); }
+.lede { margin: 0 0 20px; font-size: 16px; line-height: 24px; }
+.mono { font-family: var(--mono); color: var(--ink); }
+
+/* The box's 128×32 OLED, as on the phone: mascot left, two lines of screen text, power square top right. */
+.bezel {
+  margin: 0 0 20px;
+  padding: 10px;
+  background: var(--night-1);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-card);
+}
+.oled {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--line);
+  aspect-ratio: 4;
+  overflow: hidden;
+  background: var(--oled-black);
+  border: 1px solid rgba(143, 216, 255, 0.18);
+  border-radius: var(--radius-oled);
+  box-shadow: 0 0 16px rgba(143, 216, 255, 0.35);
 }
+.oled canvas { height: 100%; aspect-ratio: 1; color: var(--oled); image-rendering: pixelated; }
+.oled-lines { flex: 1; padding: 0 18px 0 8px; font: 700 22px/27px var(--dots); color: var(--oled); white-space: nowrap; }
+.oled-lines div { overflow: hidden; text-overflow: clip; }
+.power { position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border: 1px solid var(--oled); }
+.power.lit { background: var(--oled); }
 
-header img { image-rendering: pixelated; }
-.brand { font-family: var(--mono); font-weight: 700; letter-spacing: 0.2em; }
-.tag { font-family: var(--mono); color: var(--cyan); font-size: 12px; }
+/* Hairline card; cyan outline when it is the live one. */
+.panel {
+  margin: 0 0 14px;
+  padding: 16px;
+  background: var(--night-1);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius-card);
+}
+.panel.live { border-color: var(--oled-line); background: var(--oled-soft); }
+.panel .value { margin: 0 0 4px; font: 500 18px/22px var(--sans); color: var(--ink); }
 
-main { padding: 18px 20px; }
-[hidden] { display: none !important; }
-
-h1 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
-.hint { margin: 0 0 12px; color: var(--dim); font-size: 12px; }
-.mono { font-family: var(--mono); }
-
-form { display: grid; grid-template-columns: 70px 1fr; gap: 8px 10px; align-items: center; }
-label { color: var(--dim); font-size: 12px; }
-
+/* Fields: mono label above, hairline box, cyan outline while focused. */
+.field { margin: 0 0 14px; }
+.field label { display: block; margin: 0 0 6px; font: 11px/14px var(--mono); letter-spacing: 1.6px; text-transform: uppercase; color: var(--ink-3); }
 input {
   width: 100%;
-  padding: 7px 9px;
-  background: #050a0c;
+  padding: 12px 14px;
+  background: var(--night-1);
   color: var(--ink);
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  font: inherit;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--radius-card);
+  font: 16px var(--sans);
   outline: none;
 }
+input:focus { border-color: var(--oled-line); }
+input::placeholder { color: var(--ink-3); }
+input.code { font: 700 20px var(--mono); letter-spacing: 4px; }
 
-input:focus { border-color: var(--cyan); }
-input.code { font-family: var(--mono); font-size: 18px; letter-spacing: 0.15em; color: var(--cyan); }
-
+/* Pill buttons: red "action" only for the one main action of a view, outlined "ghost" for the rest. */
 button {
-  padding: 8px 14px;
-  background: var(--cyan);
-  color: #000;
-  border: 1px solid var(--cyan);
-  border-radius: 4px;
-  font: 600 13px var(--mono);
+  display: flex;
+  width: 100%;
+  min-height: 52px;
+  margin: 0 0 12px;
+  padding: 0 22px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  font: 700 13px var(--mono);
+  letter-spacing: 1.3px;
+  text-transform: uppercase;
   cursor: pointer;
+  transition: transform 80ms;
 }
+button:active { transform: scale(0.98); }
+button:disabled { opacity: 0.5; cursor: default; transform: none; }
+.action { background: var(--signal); color: #fff; border: 0; }
+.action:active { background: var(--signal-press); }
+.ghost { background: transparent; color: var(--ink); border: 1px solid rgba(255, 255, 255, 0.2); }
+.ghost:active { border-color: rgba(255, 255, 255, 0.5); background: rgba(255, 255, 255, 0.05); }
+button.link {
+  display: inline-block;
+  width: auto;
+  min-height: 0;
+  padding: 6px 0;
+  background: none;
+  border: 0;
+  border-radius: 0;
+  font: 12px var(--mono);
+  letter-spacing: 1.2px;
+  color: var(--ink-2);
+  text-decoration: underline;
+}
+button.link:hover { color: var(--ink); }
 
-button:disabled { opacity: 0.5; cursor: default; }
-button.quiet { background: transparent; color: var(--ink); border-color: var(--line); }
-button.quiet:hover { border-color: var(--red); color: var(--red); }
-button.danger { background: transparent; color: var(--red); border-color: var(--red); }
-form button { grid-column: 2; justify-self: start; }
+/* A problem to fix: ink with a left rule, never red (red is for actions only). */
+.problem { margin: 8px 0 12px; padding-left: 12px; border-left: 2px solid var(--ink); color: var(--ink); }
+.problem:empty { display: none; }
 
-.message { min-height: 1.4em; margin: 10px 0 0; font-size: 12px; color: var(--cyan); }
-.message.error { color: var(--red); }
+/* LED strip: a level, or a light running along it while something is in progress. */
+.strip { display: flex; gap: 4px; align-items: center; margin: 4px 0 0; }
+.strip i { width: 6px; height: 6px; border-radius: 50%; background: var(--dot-off); }
+.strip i.on { background: var(--oled); }
+.strip i.mid { background: var(--oled-mid); }
 
-dl { display: grid; grid-template-columns: 70px 1fr; gap: 6px 10px; margin: 12px 0; }
-dt { color: var(--dim); font-size: 12px; }
-dd { margin: 0; display: flex; align-items: center; gap: 8px; }
+.countdown { margin: 0 0 6px; font: 700 64px/64px var(--dots); color: var(--ink); }
 
-.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dim); }
-.dot.online { background: var(--cyan); box-shadow: 0 0 6px var(--cyan); }
-.dot.offline { background: var(--red); }
-
-.countdown { margin: 18px 0 22px; font-size: 20px; line-height: 1.35; text-align: center; }
-.countdown .mono { color: var(--cyan); font-size: 34px; font-weight: 700; }
-.buttons { display: flex; justify-content: center; gap: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  button { transition: none; }
+}

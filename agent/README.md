@@ -20,7 +20,8 @@ sudo apt-get install build-essential pkg-config file patchelf \
   libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libdbus-1-dev
 ```
 
-On Windows nothing extra is needed: WebView2 ships with Windows 10/11.
+On Windows, install Rust, Bun and Microsoft's C++ Build Tools (the "Desktop development with C++"
+workload). WebView2 already ships with Windows 10/11.
 
 ```sh
 cd agent
@@ -35,6 +36,14 @@ Tests and lint, as CI runs them:
 cd agent/src-tauri
 cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
+```
+
+CI runs them on both Linux and Windows. To check the Windows code from Linux without a Windows PC
+(needs `llvm-rc` from LLVM, here LLVM 18, for the `.exe` resources):
+
+```sh
+rustup target add x86_64-pc-windows-msvc
+PATH=/usr/lib/llvm-18/bin:$PATH cargo clippy --locked --target x86_64-pc-windows-msvc --all-targets -- -D warnings
 ```
 
 ## How to release

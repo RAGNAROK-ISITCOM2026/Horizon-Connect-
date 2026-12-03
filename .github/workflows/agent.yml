@@ -43,7 +43,13 @@ env:
 
 jobs:
   test:
-    runs-on: ubuntu-22.04
+    # Both release platforms: Windows-only code (shutdown flags, idle time, Credential Manager)
+    # must break the build on the change that breaks it, not on release day.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, windows-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     defaults:
       run:
@@ -55,6 +61,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends $LINUX_PACKAGES
